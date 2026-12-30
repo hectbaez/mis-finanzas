@@ -6,6 +6,12 @@ App web instalable para llevar ingresos, gastos, tarjetas y préstamos. Sugiere 
 
 En esta versión de prueba no hay servidor. Los datos se guardan en el navegador de cada dispositivo, cifrados con AES-GCM y una clave derivada de la contraseña (PBKDF2, 600 000 iteraciones). La contraseña no se guarda y no se puede recuperar. Este repositorio no contiene datos de nadie: **no subas aquí copias ni archivos exportados**.
 
+## Quién puede tener cuenta
+
+No hay registro abierto. Cada cuenta necesita un pase firmado para su usuario, que se comprueba en cada entrada. El código de dueño activa la cuenta principal, y solo desde ella se crean invitaciones (Ajustes, *Dar acceso a otra persona*). El código no está en este repositorio.
+
+Mientras no haya servidor, esta comprobación ocurre en el navegador: alguien con conocimientos técnicos podría copiar este código público y usar su propia versión vacía. No le daría acceso a los datos de nadie.
+
 ## Activar Gmail y Outlook
 
 Los identificadores van en `config.js`. Son públicos por diseño, no son secretos. Dirección de retorno en ambos casos, exacta y con la barra final:

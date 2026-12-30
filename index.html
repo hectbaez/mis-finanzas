@@ -18,8 +18,9 @@
 <label>Usuario<input id="lk-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="60"></label>
 <label>Contraseña<input id="lk-pass" name="password" type="password" autocomplete="current-password" maxlength="200"></label>
 <div id="lk-new" hidden><label>Repite la contraseña<input id="lk-rep" type="password" autocomplete="new-password" maxlength="200"></label><p class="sm">Tus datos se cifran con esta contraseña. Si la olvidas, nadie puede recuperarlos: guárdala en Contraseñas del iPhone.</p></div>
-<p id="lk-m" role="status"></p><button id="lk-go">Entrar</button><button type="button" id="lk-sw" class="t2">Crear una cuenta</button>
-<label class="file">Restaurar una copia<input id="lk-file" type="file" accept=".json,application/json"></label><button type="button" id="lk-demo" class="lnk">Ver con datos de ejemplo</button></form></div>
+<label id="lk-lc" hidden>Código<input id="lk-cod" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="600"></label>
+<p id="lk-m" role="status"></p><button id="lk-go">Entrar</button><button type="button" id="lk-sw" class="t2">Tengo un código</button>
+<label class="file">Restaurar una copia<input id="lk-file" type="file" accept=".json,application/json"></label></form></div>
 <main>
 <div id="v-resumen" hidden>
   <div class="hero"><div class="wrap g2"><div><div class="row"><label for="mes">Mes</label><select id="mes"></select></div>
@@ -99,7 +100,9 @@
 <div class="row"><button class="p">Guardar</button><button type="button" data-close>Cancelar</button></div><fieldset class="pin" id="ctaf"><legend>Tu cuenta</legend><p class="sm" style="margin:0">Usuario: <b id="cta-u"></b>. Se bloquea tras 10 minutos sin uso o 5 fuera de la app.</p>
 <div class="row"><button type="button" id="cta-lock">Cerrar sesión</button><button type="button" id="cta-copia">Descargar copia cifrada</button></div>
 <p class="mute sm" style="margin:0">Los datos viven solo en este dispositivo. Guarda una copia de vez en cuando.</p>
-<label>Contraseña actual<input id="cta-act" type="password" autocomplete="current-password" maxlength="200"></label><label>Contraseña nueva<input id="cta-new" type="password" autocomplete="new-password" maxlength="200"></label><div class="row"><button type="button" id="cta-cambiar">Cambiar contraseña</button></div><p id="cta-m" class="sm" role="status" style="margin:0"></p></fieldset><button type="button" id="csv">Descargar movimientos (CSV)</button></form></dialog>
+<label>Contraseña actual<input id="cta-act" type="password" autocomplete="current-password" maxlength="200"></label><label>Contraseña nueva<input id="cta-new" type="password" autocomplete="new-password" maxlength="200"></label><div class="row"><button type="button" id="cta-cambiar">Cambiar contraseña</button></div><p id="cta-m" class="sm" role="status" style="margin:0"></p></fieldset><fieldset class="pin" id="invf" hidden><legend>Dar acceso a otra persona</legend><p class="sm" style="margin:0">Solo tú puedes crear cuentas. La persona elige su contraseña y tendrá sus propios datos; ninguno verá los del otro.</p>
+<label>Usuario para esa persona<input id="inv-u" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="60"></label><div class="row"><button type="button" id="inv-go">Crear invitación</button></div>
+<div id="inv-r" hidden><label>Código<input id="inv-c" readonly></label><div class="row" style="margin-top:12px"><button type="button" id="inv-env">Enviar o copiar</button></div></div><p id="inv-m" class="sm" role="status" style="margin:0"></p><p id="inv-l" class="mute sm" style="margin:0"></p></fieldset><button type="button" id="csv">Descargar movimientos (CSV)</button></form></dialog>
 <div id="toast" role="status" hidden><span id="tt"></span><button id="tu">Deshacer</button></div>
 
 <script src="config.js"></script><script src="lector.js"></script><script src="correo.js"></script><script src="app.js"></script></body></html>

@@ -126,8 +126,24 @@ const leerCaja=id=>{try{return JSON.parse(localStorage.getItem(PRE+id))}catch{re
 const cuentas=()=>Object.keys(localStorage).filter(k=>k.startsWith(PRE));
 async function guardar(se,data){localStorage.setItem(PRE+se.id,await cerrar(se,data))}
 const limpio=d=>({movs:d?.movs||{},debts:d?.debts||{},fijos:d?.fijos||{},cfg:d?.cfg||{}});
-function entrarCon(se,data){sess=se;S=limpio(data);ready=true;sel=cur();seenAt=Date.now();for(const i of['lk-pass','lk-rep'])$(i).value='';txt('cta-u',se.user);say('');render()}
-function modoCuenta(m){modo=m;const n=m==='crear';txt('lk-h',n?'Crea tu cuenta':'Entra a tu cuenta');txt('lk-go',n?'Crear cuenta':'Entrar');txt('lk-sw',n?'Ya tengo cuenta':'Crear una cuenta');$('lk-new').hidden=!n;$('lk-pass').autocomplete=n?'new-password':'current-password';txt('lk-m','')}
+function entrarCon(se,data){sess=se;S=limpio(data);ready=true;sel=cur();seenAt=Date.now();for(const i of['lk-pass','lk-rep','lk-cod'])$(i).value='';txt('cta-u',se.user);say('');render()}
+/* ---- autorización ----
+   Toda cuenta necesita un pase firmado para su usuario. Solo el código de dueño abre la llave que firma.
+   config.js trae la llave pública y la privada cifrada con ese código (130 bits al azar). */
+const ACC=window.CONFIG?.acceso,FIRMA={name:'ECDSA',hash:'SHA-256'},EC={name:'ECDSA',namedCurve:'P-256'};
+const url64=b=>b64(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''),deUrl=t=>ub64(t.replace(/-/g,'+').replace(/_/g,'/'));
+async function firmar(llave,o){const k=await crypto.subtle.importKey('pkcs8',ub64(llave),EC,false,['sign']),p=te.encode(JSON.stringify(o));return'MF1.'+url64(p)+'.'+url64(await crypto.subtle.sign(FIRMA,k,p))}
+async function leerPase(t){try{const[v,p,x]=String(t).split('.');if(v!=='MF1')return null;const k=await crypto.subtle.importKey('raw',ub64(ACC.pub),EC,false,['verify']),b=deUrl(p);
+  return await crypto.subtle.verify(FIRMA,k,deUrl(x),b)?JSON.parse(td.decode(b)):null}catch{return null}}
+const autorizada=async(id,d)=>(await leerPase(d?.cfg?.acc))?.u===id;
+/* canjea un código por lo que se guarda en la cuenta; devuelve texto si no sirve */
+async function canjear(t,id){t=t.trim();if(!t)return'Escribe el código que te dieron.';
+  const m=t.match(/MF1\.[\w-]+\.[\w-]+/);
+  if(m){const p=await leerPase(m[0]);if(!p)return'Ese código no es válido.';if(p.u!==id)return'Esa invitación es para otro usuario. Escribe el usuario exacto que te dieron.';if(p.x&&p.x<Date.now())return'Esa invitación ya venció. Pide otra.';return{acc:m[0]}}
+  try{const k=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',te.encode('mf-dueno:'+t.toUpperCase().replace(/[^A-Z2-7]/g,''))),'AES-GCM',false,['decrypt']),
+    llave=b64(await crypto.subtle.decrypt({name:'AES-GCM',iv:ub64(ACC.iv)},k,ub64(ACC.llave)));return{llave,acc:await firmar(llave,{u:id,r:'d'})}}
+  catch{return'Ese código no es válido.'}}
+function modoCuenta(m){modo=m;const n=m==='crear';txt('lk-h',n?'Activa tu cuenta':'Entra a tu cuenta');txt('lk-go',n?'Crear cuenta':'Entrar');txt('lk-sw',n?'Ya tengo cuenta':'Tengo un código');$('lk-new').hidden=!n;$('lk-lc').hidden=!n;$('lk-cod').value='';$('lk-pass').autocomplete=n?'new-password':'current-password';txt('lk-m','')}
 $('lk-sw').onclick=()=>modoCuenta(modo==='crear'?'entrar':'crear');
 const mala=(p,u)=>p.length<10?'La contraseña debe tener al menos 10 caracteres.':p.toLowerCase().includes(u.toLowerCase())?'La contraseña no debe contener tu usuario.':/^(.)\1+$|^(0123456789|1234567890|contraseña|password)/i.test(p)?'Esa contraseña es muy fácil de adivinar.':'';
 $('f-lock').onsubmit=async e=>{e.preventDefault();const u=$('lk-user').value.trim(),p=$('lk-pass').value;
@@ -136,15 +152,16 @@ $('f-lock').onsubmit=async e=>{e.preventDefault();const u=$('lk-user').value.tri
   try{
     if(modo==='crear'){const no=mala(p,u);if(no)return txt('lk-m',no);if(p!==$('lk-rep').value)return txt('lk-m','Las contraseñas no coinciden.');
       if(leerCaja(id))return txt('lk-m','Ese usuario ya existe en este dispositivo.');
-      txt('lk-m','Creando…');const salt=crypto.getRandomValues(new Uint8Array(16)),se={id,user:u,salt,iter:ITER,key:await derive(p,salt,ITER)},reg=(navigator.language||'').split('-')[1],mon={DO:'DOP',MX:'MXN',CO:'COP',ES:'EUR',PE:'PEN',CL:'CLP',AR:'ARS',GT:'GTQ',HN:'HNL',CR:'CRC'}[reg],d=limpio({cfg:mon?{cur:mon}:{}});
+      txt('lk-m','Creando…');const pase=await canjear($('lk-cod').value,id);if(typeof pase==='string')return txt('lk-m',pase);const salt=crypto.getRandomValues(new Uint8Array(16)),se={id,user:u,salt,iter:ITER,key:await derive(p,salt,ITER)},reg=(navigator.language||'').split('-')[1],mon={DO:'DOP',MX:'MXN',CO:'COP',ES:'EUR',PE:'PEN',CL:'CLP',AR:'ARS',GT:'GTQ',HN:'HNL',CR:'CRC'}[reg],d=limpio({cfg:{...(mon?{cur:mon}:{}),...pase}});
       await guardar(se,d);navigator.storage?.persist?.();entrarCon(se,d)}
     else{txt('lk-m','Entrando…');const box=leerCaja(id);let se,d;
       try{if(!box)throw 0;const salt=ub64(box.salt);se={id,user:u,salt,iter:box.iter,key:await derive(p,salt,box.iter)};d=await abrir(id,se.key,box)}
-      catch{return txt('lk-m',cuentas().length?'Usuario o contraseña incorrectos.':'No hay cuentas en este dispositivo. Crea una o restaura una copia.')}
+      catch{return txt('lk-m',cuentas().length?'Usuario o contraseña incorrectos.':'No hay cuentas en este dispositivo. Actívala con tu código o restaura una copia.')}
+      if(!await autorizada(id,d)){if($('lk-lc').hidden){$('lk-lc').hidden=false;$('lk-cod').focus();return txt('lk-m','Esta cuenta aún no está autorizada. Escribe tu código; tus datos se conservan.')}
+        const pase=await canjear($('lk-cod').value,id);if(typeof pase==='string')return txt('lk-m',pase);d=limpio(d);d.cfg={...d.cfg,...pase};await guardar(se,d)}
       entrarCon(se,d)}
   }catch(x){console.error(x);txt('lk-m','No se pudo guardar en este dispositivo. Si usas navegación privada, sal de ella.')}
   finally{$('lk-go').disabled=false}};
-$('lk-demo').onclick=()=>startDemo();
 /* bloquear = recargar: borra de la memoria la clave y los datos */
 function lockNow(){if(sess)chain.finally(()=>location.reload())}
 function gate(){locked=!demo&&!sess;document.body.classList.toggle('lk',locked||(!!sess&&document.hidden));return locked}
@@ -171,7 +188,14 @@ function exportarCsv(){const cell=v=>{v=String(v??'');if(/^[=+\-@\t]/.test(v))v=
   const rows=[['Fecha','Tipo','Categoría','Monto en '+mon(),'Nota','Moneda original','Monto original'],...vals('movs').sort((x,y)=>x.date.localeCompare(y.date)).map(x=>[x.date,x.t==='in'?'Ingreso':'Gasto',x.t==='in'?'':cname(x.cat),x.amt,x.note,x.mo||mon(),x.ao??x.amt])];
   return entregar('movimientos.csv','\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv')}
 $('csv').onclick=exportarCsv;
-function ctaUI(){$('ctaf').hidden=demo;txt('cta-m','')}
+$('inv-go').onclick=async()=>{const u=$('inv-u').value.trim();if(u.length<3)return txt('inv-m','El usuario debe tener al menos 3 caracteres.');
+  try{const id=await userId(u);if(id===sess.id)return txt('inv-m','Ese es tu propio usuario.');$('inv-c').value=await firmar(S.cfg.llave,{u:id,r:'i',x:Date.now()+7*864e5});$('inv-r').hidden=false;$('inv-r').dataset.u=u;
+    cfg({inv:[...(S.cfg.inv||[]).filter(i=>i.u!==u),{u,f:today()}]});invUI();txt('inv-m','Invitación lista para '+u+'. Vence en 7 días.')}catch(e){console.error(e);txt('inv-m','No se pudo crear la invitación.')}};
+$('inv-env').onclick=async()=>{const t='Te invito a usar Mis finanzas. Ábrela en '+location.origin+location.pathname+', toca «Tengo un código» y usa este usuario: '+$('inv-r').dataset.u+'\n\nCódigo:\n'+$('inv-c').value;
+  if(matchMedia('(pointer:coarse)').matches&&navigator.share){try{await navigator.share({text:t});return}catch(e){if(e.name==='AbortError')return}}
+  try{await navigator.clipboard.writeText(t);txt('inv-m','Mensaje copiado. Pégalo donde quieras enviarlo.')}catch{$('inv-c').select();txt('inv-m','Copia el código seleccionado.')}};
+function invUI(){const l=S.cfg.inv||[];txt('inv-l',l.length?'Invitaste a: '+l.map(i=>i.u+' ('+(+i.f.slice(8))+' '+mname(i.f.slice(0,7),1)+')').join(', ')+'.':'')}
+function ctaUI(){$('invf').hidden=demo||!S.cfg.llave;$('inv-r').hidden=true;$('inv-u').value=$('inv-c').value='';txt('inv-m','');invUI();$('ctaf').hidden=demo;txt('cta-m','')}
 function render(){
   if(gate())return;
   if(!sel)sel=cur();
@@ -398,10 +422,10 @@ let base0='';const note=t=>{txt('notet',t);$('note').hidden=!t},say=t=>{base0=t;
 function route(){const h=location.hash.slice(1);tab=['resumen','movimientos','recortes','deudas'].includes(h)?h:'resumen';
   for(const a of document.querySelectorAll('nav a')){const on=a.hash==='#'+tab;on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');$('v-'+a.hash.slice(1)).hidden=!on}draw()}
 addEventListener('hashchange',()=>{route();scrollTo(0,0)});
-async function start(){route();modoCuenta(cuentas().length?'entrar':'crear');render();
+async function start(){route();modoCuenta('entrar');render();
   if(!globalThis.crypto?.subtle)return txt('lk-m','Abre la app con https para poder cifrar tus datos.');
   const r=await Correo.regreso().catch(e=>{console.error(e);return null});
-  if(r){route();try{const x=r.sesion,box=leerCaja(x.id);entrarCon({id:x.id,user:x.user,key:x.key,salt:x.salt,iter:x.iter},await abrir(x.id,x.key,box));await traer(r)}catch(e){console.error(e);txt('lk-m','Entra de nuevo para continuar.')}}
+  if(r){route();try{const x=r.sesion,box=leerCaja(x.id);entrarCon({id:x.id,user:x.user,key:x.key,salt:x.salt,iter:x.iter},await (async()=>{const d=await abrir(x.id,x.key,box);if(!await autorizada(x.id,d))throw Error('sin autorización');return d})());await traer(r)}catch(e){console.error(e);txt('lk-m','Entra de nuevo para continuar.')}}
   navigator.serviceWorker?.register('sw.js').catch(e=>console.warn('sin modo sin conexión',e))}
 start();
 }
