@@ -92,3 +92,4 @@ section>.g2{align-items:start}.m .kp{grid-template-columns:repeat(2,minmax(0,1fr
 #lock{overflow:auto}#lock label{text-align:start}#lock input{font-size:16px;letter-spacing:0;text-align:start}#lock .t2{background:#ffffff24;color:#fff}#lock .lnk{background:none;color:#fff;text-decoration:underline;font-weight:600}#lk-new{display:grid;gap:14px}#lock input[type=file]{position:absolute;opacity:0;width:1px;height:1px}#lock .file{min-height:44px;text-decoration:underline;font-weight:600;text-align:center;cursor:pointer;padding:10px}
 
 .mal{margin:0;font-weight:700}
+.g{display:grid;gap:14px}.num{margin:0;font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.04em}#lock select{background:#fff;color:#17302c;border-color:transparent;width:100%}#lock .num{color:#fff}

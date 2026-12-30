@@ -146,7 +146,37 @@ const userId=async u=>b64(await crypto.subtle.digest('SHA-256',te.encode('mis-fi
 async function derive(pass,salt,iter){const k=await crypto.subtle.importKey('raw',te.encode(pass.normalize('NFKC')),'PBKDF2',false,['deriveKey']);
   return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:iter},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 async function cerrar(se,data){const iv=crypto.getRandomValues(new Uint8Array(12)),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:te.encode(se.id)},se.key,te.encode(JSON.stringify(data)));
-  return JSON.stringify({v:1,iter:se.iter,salt:b64(se.salt),iv:b64(iv),ct:b64(ct)})}
+  return JSON.stringify({v:2,iter:se.iter,salt:b64(se.salt),iv:b64(iv),ct:b64(ct),w:se.w,...(se.rec&&{rec:se.rec})})}
+/* Los datos se cifran con una clave al azar. Esa clave se guarda envuelta: por la contraseña (w) y por la recuperación (rec). */
+const azar=n=>crypto.getRandomValues(new Uint8Array(n)),claveDatos=raw=>crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
+const sellar=async(k,raw,aad)=>{const iv=azar(12);return{iv:b64(iv),ct:b64(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:te.encode(aad)},k,raw))}};
+const abrirSello=async(k,o,aad)=>new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:ub64(o.iv),additionalData:te.encode(aad)},k,ub64(o.ct)));
+async function envolver(id,pass,raw){const salt=azar(16);return{salt,iter:ITER,w:await sellar(await derive(pass,salt,ITER),raw,id+':w')}}
+/* abre una cuenta con su contraseña; las cajas v1 se convierten (viejo) */
+async function abrirCon(id,box,pass){const k=await derive(pass,ub64(box.salt),box.iter);
+  if(box.w){const raw=await abrirSello(k,box.w,id+':w'),key=await claveDatos(raw);return{raw,d:await abrir(id,key,box),se:{id,key,salt:ub64(box.salt),iter:box.iter,w:box.w,rec:box.rec}}}
+  const d=await abrir(id,k,box),raw=azar(32);return{raw,d,viejo:true,se:{id,key:await claveDatos(raw),...await envolver(id,pass,raw)}}}
+
+/* ---- recuperación ----
+   Hacen falta dos cosas a la vez: las tres respuestas y la aprobación del dueño.
+   R es un secreto al azar cifrado para el dueño; sin R no se pueden ni probar respuestas,
+   y el dueño nunca recibe las respuestas ni los datos. */
+const PREG=['¿Cómo se llamaba tu primera mascota?','¿En qué calle viviste de niño o niña?','¿Cómo se llamaba tu primera escuela?','¿Qué apodo tenías en la infancia?','¿Cómo se llama tu mejor amistad de la infancia?','¿Cuál fue tu primer trabajo?','¿Cuál es el segundo nombre de tu abuela materna?','¿Qué plato te preparaban de niño o niña?','¿A qué lugar fue tu primer viaje?','¿Cuál fue tu primer carro o el de tu familia?','¿Qué canción te recuerda a alguien especial?','¿Cómo se llamaba tu docente favorito?'];
+const llano=t=>String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const ECDH={name:'ECDH',namedCurve:'P-256'},junta=(a,b)=>{const c=new Uint8Array(a.length+b.length);c.set(a);c.set(b,a.length);return c};
+const hkdf=async(ikm,salt,info)=>crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt,info:te.encode(info)},await crypto.subtle.importKey('raw',ikm,'HKDF',false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+async function sellarPara(pub,raw,aad){const e=await crypto.subtle.generateKey(ECDH,true,['deriveBits']),p=new Uint8Array(await crypto.subtle.exportKey('raw',e.publicKey)),
+  z=new Uint8Array(await crypto.subtle.deriveBits({name:'ECDH',public:await crypto.subtle.importKey('raw',ub64(pub),ECDH,false,[])},e.privateKey,256));return{p:b64(p),...await sellar(await hkdf(z,p,'mf-ecdh:'+aad),raw,aad)}}
+async function abrirPara(llave,o,aad){const k=await crypto.subtle.importKey('pkcs8',ub64(llave),ECDH,false,['deriveBits']),p=ub64(o.p),
+  z=new Uint8Array(await crypto.subtle.deriveBits({name:'ECDH',public:await crypto.subtle.importKey('raw',p,ECDH,false,[])},k,256));return abrirSello(await hkdf(z,p,'mf-ecdh:'+aad),o,aad)}
+async function claveRec(id,resp,salt,iter,secreto){const k=await crypto.subtle.importKey('raw',te.encode(JSON.stringify(resp.map(llano))),'PBKDF2',false,['deriveBits']),
+  b=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:iter},k,256));return hkdf(junta(b,secreto),salt,'mf-rec:'+id)}
+async function hacerRec(id,raw,{q,a}){const secreto=azar(32),salt=azar(16);return{q,salt:b64(salt),iter:ITER,e:await sellarPara(ACC.pub,secreto,'esc:'+id),...await sellar(await claveRec(id,a,salt,ITER,secreto),raw,id+':r')}}
+/* tres preguntas con respuesta dentro de un contenedor */
+function pintaPreg(c,q){html(c,[0,1,2].map(i=>`<label>Pregunta ${i+1}<select data-q>${PREG.map((p,n)=>`<option value="${n}"${n===(q?.[i]??i)?' selected':''}>${p}</option>`).join('')}</select></label><label>Respuesta ${i+1}<input data-r autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="100"></label>`).join(''))}
+function leePreg(c,usuario){const q=[...$(c).querySelectorAll('[data-q]')].map(x=>+x.value),a=[...$(c).querySelectorAll('[data-r]')].map(x=>x.value),l=a.map(llano);
+  if(new Set(q).size<3)return'Elige tres preguntas distintas.';if(l.some(x=>x.length<3))return'Cada respuesta debe tener al menos 3 letras o números.';if(new Set(l).size<3)return'Las tres respuestas deben ser distintas.';
+  if(l.some(x=>x===llano(usuario)))return'No uses tu usuario como respuesta.';return{q,a}}
 const abrir=async(id,key,box)=>JSON.parse(td.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:ub64(box.iv),additionalData:te.encode(id)},key,ub64(box.ct))));
 const leerCaja=id=>{try{return JSON.parse(localStorage.getItem(PRE+id))}catch{return null}};
 const cuentas=()=>Object.keys(localStorage).filter(k=>k.startsWith(PRE));
@@ -165,16 +195,70 @@ const autorizada=async(id,d)=>(await leerPase(d?.cfg?.acc))?.u===id;
 /* canjea un código por lo que se guarda en la cuenta; devuelve texto si no sirve */
 async function canjear(t,id){t=t.trim();if(!t)return'Escribe el código que te dieron.';
   const m=t.match(/MF1\.[\w-]+\.[\w-]+/);
-  if(m){const p=await leerPase(m[0]);if(!p)return'Ese código no es válido.';if(p.u!==id)return'Esa invitación es para otro usuario. Escribe el usuario exacto que te dieron.';if(p.x&&p.x<Date.now())return'Esa invitación ya venció. Pide otra.';return{acc:m[0]}}
+  if(m){const p=await leerPase(m[0]);if(!p||p.r==='rec')return'Ese código no es válido.';if(p.u!==id)return'Esa invitación es para otro usuario. Escribe el usuario exacto que te dieron.';if(p.x&&p.x<Date.now())return'Esa invitación ya venció. Pide otra.';return{acc:m[0]}}
   try{const k=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',te.encode('mf-dueno:'+t.toUpperCase().replace(/[^A-Z2-7]/g,''))),'AES-GCM',false,['decrypt']),
     llave=b64(await crypto.subtle.decrypt({name:'AES-GCM',iv:ub64(ACC.iv)},k,ub64(ACC.llave)));return{llave,acc:await firmar(llave,{u:id,r:'d'})}}
   catch{return'Ese código no es válido.'}}
 /* intentos hechos con la cuenta cerrada: solo la hora; pasan a su bitácora cifrada al entrar */
 const FALLO='mf.f.',pendientes=id=>{try{const l=JSON.parse(localStorage.getItem(FALLO+id));return Array.isArray(l)?l:[]}catch{return[]}};
 const apuntaFuera=(id,k)=>{try{localStorage.setItem(FALLO+id,JSON.stringify([...pendientes(id),{t:Date.now(),k}].slice(-50)))}catch{}};
-function alEntrar(a){for(const x of pendientes(sess.id))S.log.push({t:+x.t||Date.now(),g:'acceso',a:x.k==='r'?'Se restauró una copia':'Intento fallido de entrar',d:x.k==='r'?'':'contraseña incorrecta'});
+const FUERA={f:['Intento fallido de entrar','contraseña incorrecta'],r:['Se restauró una copia'],c:['Se pidió recuperar la contraseña'],x:['Intento fallido de recuperar la cuenta','respuestas incorrectas']};
+function alEntrar(a){for(const x of pendientes(sess.id))S.log.push({t:+x.t||Date.now(),g:'acceso',a:FUERA[x.k]?.[0]||FUERA.f[0],d:FUERA[x.k]?.[1]||''});
   localStorage.removeItem(FALLO+sess.id);evento(a)}
-function modoCuenta(m){modo=m;const n=m==='crear';txt('lk-h',n?'Activa tu cuenta':'Entra a tu cuenta');txt('lk-go',n?'Crear cuenta':'Entrar');txt('lk-sw',n?'Ya tengo cuenta':'Tengo un código');$('lk-new').hidden=!n;$('lk-lc').hidden=!n;$('lk-cod').value='';$('lk-pass').autocomplete=n?'new-password':'current-password';txt('lk-m','')}
+/* --- lado del usuario: pedir la recuperación y usar la aprobación --- */
+const PIDE='mf.p.',RATO=24*36e5,huella=async t=>b64(await crypto.subtle.digest('SHA-256',te.encode(t)));
+const numero=async t=>{const b=new Uint8Array(await crypto.subtle.digest('SHA-256',te.encode('numero:'+t)));return(new DataView(b.buffer).getBigUint64(0)%1000000000n).toString().padStart(9,'0').replace(/(...)(?=.)/g,'$1 ')};
+const leePide=id=>{try{const p=JSON.parse(localStorage.getItem(PIDE+id));return p?.x>Date.now()?p:null}catch{return null}};
+let recu=null;
+function verRec(on){$('f-lock').hidden=on;$('f-rec').hidden=!on;$('rc-2').hidden=true;$('rc-1').hidden=false;recu=null;txt('rc-m','');for(const i of['rc-ap','rc-p','rc-p2'])$(i).value='';html('rc-preg','')}
+$('lk-olv').onclick=()=>{const u=$('lk-user').value;verRec(true);$('rc-u').value=u};$('rc-no').onclick=()=>{verRec(false);modoCuenta('entrar')};
+async function pedirRec(u){const id=await userId(u),box=leerCaja(id);
+  if(!box)return'Esa cuenta no está en este dispositivo. Si tienes una copia cifrada, restáurala primero.';
+  if(!box.rec)return'Esa cuenta no tiene preguntas de seguridad, así que no se puede recuperar.';
+  let p=leePide(id);if(!p||p.e!==box.rec.e.ct){const k=await crypto.subtle.generateKey(ECDH,true,['deriveBits']),
+      req='MP1.'+url64(te.encode(JSON.stringify({n:u,u:id,k:b64(await crypto.subtle.exportKey('raw',k.publicKey)),e:box.rec.e})));
+    p={req,llave:b64(await crypto.subtle.exportKey('pkcs8',k.privateKey)),x:Date.now()+RATO,n:0,e:box.rec.e.ct};localStorage.setItem(PIDE+id,JSON.stringify(p));apuntaFuera(id,'c')}
+  recu={id,u};$('rc-req').value=p.req;txt('rc-num',await numero(p.req));html('rc-preg',box.rec.q.map((n,i)=>'<label>'+esc(PREG[n]||'Pregunta '+(i+1))+'<input data-r autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="100"></label>').join(''));
+  $('rc-1').hidden=true;$('rc-2').hidden=false;return''}
+/* secreto R a partir de la aprobación firmada, o del código de dueño para su propia cuenta */
+async function secretoDe(t,id,p,box){const m=t.match(/MR1\.[\w-]+\.[\w-]+/);
+  if(m){const a=await leerPase(m[0].replace('MR1.','MF1.'));if(a?.r!=='rec'||a.u!==id)return'Esa aprobación no es válida para esta cuenta.';if(a.h!==await huella(p.req))return'Esa aprobación es de otra solicitud. Envía la solicitud actual.';if(a.x<Date.now())return'Esa aprobación ya venció. Pide otra.';
+    try{return await abrirPara(p.llave,a.e,'apr:'+id)}catch{return'Esa aprobación está dañada.'}}
+  if(!t.trim())return'Pega el código de aprobación.';
+  const c=await canjear(t,id);if(typeof c==='string'||!c.llave)return'Ese código de aprobación no es válido.';try{return await abrirPara(c.llave,box.rec.e,'esc:'+id)}catch{return'Ese código no sirve para esta cuenta.'}}
+async function usarRec(){const{id,u}=recu,box=leerCaja(id),p=leePide(id),n=$('rc-p').value,a=[...$('rc-preg').querySelectorAll('[data-r]')].map(x=>x.value);
+  if(!box?.rec||!p){verRec(true);$('rc-u').value=u;return'La solicitud venció. Haz una nueva.'}
+  const no=mala(n,u);if(no)return no;if(n!==$('rc-p2').value)return'Las contraseñas no coinciden.';if(a.some(x=>!llano(x)))return'Responde las tres preguntas.';
+  const secreto=await secretoDe($('rc-ap').value,id,p,box);if(typeof secreto==='string')return secreto;
+  let raw,d,key;try{raw=await abrirSello(await claveRec(id,a,ub64(box.rec.salt),box.rec.iter,secreto),box.rec,id+':r');key=await claveDatos(raw);d=await abrir(id,key,box)}
+  catch{apuntaFuera(id,'x');p.n++;const q=5-p.n;if(q<=0){localStorage.removeItem(PIDE+id);verRec(true);$('rc-u').value=u;return'Demasiados intentos. Haz una solicitud nueva y pide otra aprobación.'}
+    localStorage.setItem(PIDE+id,JSON.stringify(p));return'Alguna respuesta no es correcta. Te '+(q===1?'queda 1 intento.':'quedan '+q+' intentos.')}
+  if(!await autorizada(id,d))return'Esta cuenta no está autorizada.';
+  const se={id,user:u,key,...await envolver(id,n,raw),rec:await hacerRec(id,raw,{q:box.rec.q,a})};d=limpio(d);await guardar(se,d);localStorage.removeItem(PIDE+id);
+  verRec(false);entrarCon(se,d);alEntrar('Restableció la contraseña con aprobación');return''}
+$('f-rec').onsubmit=async e=>{e.preventDefault();const b=[$('rc-go'),$('rc-ok')];b.forEach(x=>x.disabled=true);txt('rc-m','Un momento…');
+  try{txt('rc-m',recu?await usarRec():$('rc-u').value.trim().length<3?'Escribe tu usuario.':await pedirRec($('rc-u').value.trim()))}catch(x){console.error(x);txt('rc-m','No se pudo completar. Intenta otra vez.')}finally{b.forEach(x=>x.disabled=false)}};
+async function mandar(t,campo,aviso){if(matchMedia('(pointer:coarse)').matches&&navigator.share){try{await navigator.share({text:t});return}catch(e){if(e.name==='AbortError')return}}
+  try{await navigator.clipboard.writeText(t);txt(aviso,'Mensaje copiado. Pégalo donde quieras enviarlo.')}catch{$(campo).select();txt(aviso,'Copia el código seleccionado.')}}
+$('rc-env').onclick=()=>mandar('Olvidé mi contraseña de Mis finanzas (usuario '+recu.u+'). Llámame para comparar el número de verificación antes de aprobar.\n\nSolicitud:\n'+$('rc-req').value,'rc-req','rc-m');
+/* --- lado del dueño: revisar y aprobar --- */
+let soli=null;
+$('ap-ver').onclick=async()=>{soli=null;$('ap-2').hidden=$('ap-3').hidden=true;$('ap-c').checked=false;try{const m=$('ap-req').value.match(/MP1\.[\w-]+/);if(!m)throw 0;const x=JSON.parse(td.decode(deUrl(m[0].slice(4))));if(typeof x.n!=='string'||x.n.length>60||x.u!==await userId(x.n)||!x.k||!x.e?.ct)throw 0;
+    if(x.u===sess.id)return txt('ap-m','Para tu propia cuenta usa el código de dueño en la pantalla de entrada.');
+    if(!(S.cfg.inv||[]).some(i=>i.u.trim().toLowerCase()===x.n.trim().toLowerCase()))return txt('ap-m','No invitaste a «'+x.n+'» desde esta cuenta. No se puede aprobar.');
+    soli={...x,req:m[0]};txt('ap-u',x.n);txt('ap-num',await numero(m[0]));$('ap-2').hidden=false;txt('ap-m','')}catch{txt('ap-m','Esa solicitud no es válida. Pega el mensaje completo.')}};
+$('ap-ok').onclick=async()=>{if(!soli)return;if(!$('ap-c').checked)return txt('ap-m','Primero confirma por llamada o en persona que el número coincide.');
+  txt('ap-m','Comprobando…');await chain;const q=soli;try{await abrirCon(sess.id,leerCaja(sess.id),$('ap-p').value)}catch{evento('Intento fallido de aprobar una recuperación','para '+q.n);return txt('ap-m','Tu contraseña no es correcta.')}
+  try{const secreto=await abrirPara(S.cfg.llave,q.e,'esc:'+q.u),t=await firmar(S.cfg.llave,{u:q.u,r:'rec',h:await huella(q.req),x:Date.now()+RATO,e:await sellarPara(q.k,secreto,'apr:'+q.u)});
+    $('ap-res').value=t.replace('MF1.','MR1.');$('ap-p').value='';$('ap-2').hidden=true;$('ap-3').hidden=false;evento('Aprobó recuperar una cuenta','de '+q.n);txt('ap-m','Aprobación lista para '+q.n+'. Vence en 24 horas.')}catch(e){console.error(e);txt('ap-m','La solicitud está dañada o no corresponde a esta app.')}};
+$('ap-env').onclick=()=>mandar('Aprobé tu solicitud de Mis finanzas. Pega este código en la pantalla de recuperación y responde tus preguntas:\n\n'+$('ap-res').value,'ap-res','ap-m');
+/* --- preguntas desde Ajustes --- */
+function avisaPreg(){if(!sess.rec)toast('Agrega tus preguntas de seguridad en Ajustes para poder recuperar tu cuenta.')}
+$('pr-ver').onclick=()=>{$('d-cfg').close();edit=null;pintaPreg('pr-preg',sess.rec?.q);$('pr-p').value='';txt('pr-m','');$('d-preg').showModal()};
+$('f-preg').onsubmit=async e=>{e.preventDefault();const pq=leePreg('pr-preg',sess.user);if(typeof pq==='string')return txt('pr-m',pq);txt('pr-m','Guardando…');await chain;
+  let raw;try{raw=(await abrirCon(sess.id,leerCaja(sess.id),$('pr-p').value)).raw}catch{evento('Intento fallido de cambiar las preguntas de seguridad');return txt('pr-m','Tu contraseña no es correcta.')}
+  try{const se={...sess,rec:await hacerRec(sess.id,raw,pq)};await guardar(se,S);sess=se;evento('Cambió las preguntas de seguridad');$('d-preg').close();html('pr-preg','');$('pr-p').value='';toast('Preguntas de seguridad guardadas')}catch(x){console.error(x);txt('pr-m','No se pudo guardar.')}};
+function modoCuenta(m){modo=m;if(m==='crear'&&!$('lk-preg').children.length)pintaPreg('lk-preg');const n=m==='crear';txt('lk-h',n?'Activa tu cuenta':'Entra a tu cuenta');txt('lk-go',n?'Crear cuenta':'Entrar');txt('lk-sw',n?'Ya tengo cuenta':'Tengo un código');$('lk-new').hidden=!n;$('lk-lc').hidden=!n;$('lk-cod').value='';$('lk-pass').autocomplete=n?'new-password':'current-password';txt('lk-m','')}
 $('lk-sw').onclick=()=>modoCuenta(modo==='crear'?'entrar':'crear');
 const mala=(p,u)=>p.length<10?'La contraseña debe tener al menos 10 caracteres.':p.toLowerCase().includes(u.toLowerCase())?'La contraseña no debe contener tu usuario.':/^(.)\1+$|^(0123456789|1234567890|contraseña|password)/i.test(p)?'Esa contraseña es muy fácil de adivinar.':'';
 $('f-lock').onsubmit=async e=>{e.preventDefault();const u=$('lk-user').value.trim(),p=$('lk-pass').value;
@@ -183,14 +267,16 @@ $('f-lock').onsubmit=async e=>{e.preventDefault();const u=$('lk-user').value.tri
   try{
     if(modo==='crear'){const no=mala(p,u);if(no)return txt('lk-m',no);if(p!==$('lk-rep').value)return txt('lk-m','Las contraseñas no coinciden.');
       if(leerCaja(id))return txt('lk-m','Ese usuario ya existe en este dispositivo.');
-      txt('lk-m','Creando…');const pase=await canjear($('lk-cod').value,id);if(typeof pase==='string')return txt('lk-m',pase);const salt=crypto.getRandomValues(new Uint8Array(16)),se={id,user:u,salt,iter:ITER,key:await derive(p,salt,ITER)},reg=(navigator.language||'').split('-')[1],mon={DO:'DOP',MX:'MXN',CO:'COP',ES:'EUR',PE:'PEN',CL:'CLP',AR:'ARS',GT:'GTQ',HN:'HNL',CR:'CRC'}[reg],d=limpio({cfg:{...(mon?{cur:mon}:{}),...pase}});
-      await guardar(se,d);navigator.storage?.persist?.();entrarCon(se,d);alEntrar('Creó la cuenta')}
-    else{txt('lk-m','Entrando…');const box=leerCaja(id);let se,d;
-      try{if(!box)throw 0;const salt=ub64(box.salt);se={id,user:u,salt,iter:box.iter,key:await derive(p,salt,box.iter)};d=await abrir(id,se.key,box)}
+      const pq=leePreg('lk-preg',u);if(typeof pq==='string')return txt('lk-m',pq);
+      txt('lk-m','Creando…');const pase=await canjear($('lk-cod').value,id);if(typeof pase==='string')return txt('lk-m',pase);const raw=azar(32),se={id,user:u,key:await claveDatos(raw),...await envolver(id,p,raw),rec:await hacerRec(id,raw,pq)},reg=(navigator.language||'').split('-')[1],mon={DO:'DOP',MX:'MXN',CO:'COP',ES:'EUR',PE:'PEN',CL:'CLP',AR:'ARS',GT:'GTQ',HN:'HNL',CR:'CRC'}[reg],d=limpio({cfg:{...(mon?{cur:mon}:{}),...pase}});
+      await guardar(se,d);navigator.storage?.persist?.();pintaPreg('lk-preg');entrarCon(se,d);alEntrar('Creó la cuenta')}
+    else{txt('lk-m','Entrando…');const box=leerCaja(id);let se,d,viejo;
+      try{if(!box)throw 0;const x=await abrirCon(id,box,p);se={...x.se,user:u};d=x.d;viejo=x.viejo}
       catch{if(box)apuntaFuera(id,'f');return txt('lk-m',cuentas().length?'Usuario o contraseña incorrectos.':'No hay cuentas en este dispositivo. Actívala con tu código o restaura una copia.')}
       if(!await autorizada(id,d)){if($('lk-lc').hidden){$('lk-lc').hidden=false;$('lk-cod').focus();return txt('lk-m','Esta cuenta aún no está autorizada. Escribe tu código; tus datos se conservan.')}
         const pase=await canjear($('lk-cod').value,id);if(typeof pase==='string')return txt('lk-m',pase);d=limpio(d);d.cfg={...d.cfg,...pase};await guardar(se,d)}
-      entrarCon(se,d);alEntrar('Entró')}
+      if(viejo)await guardar(se,limpio(d));
+      entrarCon(se,d);alEntrar('Entró');avisaPreg()}
   }catch(x){console.error(x);txt('lk-m','No se pudo guardar en este dispositivo. Si usas navegación privada, sal de ella.')}
   finally{$('lk-go').disabled=false}};
 $('lk-demo').onclick=()=>startDemo();
@@ -200,12 +286,12 @@ function gate(){locked=!demo&&!sess;document.body.classList.toggle('lk',locked||
 document.addEventListener('visibilitychange',()=>{if(document.hidden)away=Date.now();else if(sess&&Date.now()-away>300000)return lockNow(true);gate()});
 for(const e of['pointerdown','keydown'])addEventListener(e,()=>{seenAt=Date.now()},true);
 setInterval(()=>{if(sess&&Date.now()-seenAt>600000)lockNow(true)},15000);
-addEventListener('storage',async e=>{if(!sess||e.key!==PRE+sess.id)return;if(!e.newValue)return location.reload();try{S=limpio(await abrir(sess.id,sess.key,JSON.parse(e.newValue)));render()}catch{location.reload()}});
+addEventListener('storage',async e=>{if(!sess||e.key!==PRE+sess.id)return;if(!e.newValue)return location.reload();try{const b=JSON.parse(e.newValue);S=limpio(await abrir(sess.id,sess.key,b));sess={...sess,salt:ub64(b.salt),iter:b.iter,w:b.w,rec:b.rec};render()}catch{location.reload()}});
 $('cta-lock').onclick=()=>lockNow();
 $('cta-cambiar').onclick=async()=>{const a=$('cta-act').value,n=$('cta-new').value,no=mala(n,sess.user);if(no)return txt('cta-m',no);
   txt('cta-m','Cambiando…');await chain;const box=leerCaja(sess.id);
-  try{await abrir(sess.id,await derive(a,ub64(box.salt),box.iter),box)}catch{evento('Intento fallido de cambiar la contraseña');return txt('cta-m','La contraseña actual no es correcta.')}
-  const salt=crypto.getRandomValues(new Uint8Array(16)),se={...sess,salt,iter:ITER,key:await derive(n,salt,ITER)};
+  let raw;try{raw=(await abrirCon(sess.id,box,a)).raw}catch{evento('Intento fallido de cambiar la contraseña');return txt('cta-m','La contraseña actual no es correcta.')}
+  const se={...sess,...await envolver(sess.id,n,raw)};
   try{await guardar(se,S);sess=se;evento('Cambió la contraseña');$('cta-act').value=$('cta-new').value='';txt('cta-m','Contraseña cambiada. Descarga una copia nueva.')}catch{txt('cta-m','No se pudo guardar el cambio.')}};
 async function entregar(nombre,texto,tipo){const f=new File([texto],nombre,{type:tipo});
   if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}
@@ -213,7 +299,7 @@ async function entregar(nombre,texto,tipo){const f=new File([texto],nombre,{type
 $('cta-copia').onclick=async()=>{evento('Descargó una copia cifrada');await chain;return entregar('mis-finanzas-'+today()+'.json',JSON.stringify({app:'mis-finanzas',id:sess.id,caja:leerCaja(sess.id)}),'application/json')};
 $('lk-file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   try{if(f.size>2e7)throw 0;const x=JSON.parse(await f.text()),c=x.caja;if(x.app!=='mis-finanzas'||!/^[A-Za-z0-9]{20,32}$/.test(x.id)||!(c?.iter>=100000&&c.iter<=5e6)||![c.salt,c.iv,c.ct].every(s=>typeof s==='string'&&/^[A-Za-z0-9+/=]+$/.test(s)))throw 0;
-    const ya=leerCaja(x.id);if(ya){const p=$('lk-pass').value,ok=p&&await derive(p,ub64(ya.salt),ya.iter).then(k=>abrir(x.id,k,ya)).then(()=>true,()=>false);
+    const ya=leerCaja(x.id);if(ya){const p=$('lk-pass').value,ok=p&&await abrirCon(x.id,ya,p).then(()=>true,()=>false);
       if(!ok){if(p)apuntaFuera(x.id,'f');restaurar=null;return txt('lk-m','Esa cuenta ya existe aquí. Para reemplazarla, escribe su contraseña actual arriba y elige el archivo otra vez.')}
       if(restaurar!==x.id){restaurar=x.id;return txt('lk-m','Contraseña correcta. Elige el archivo una vez más para reemplazar los datos de esa cuenta por los de la copia.')}}
     localStorage.setItem(PRE+x.id,JSON.stringify(c));apuntaFuera(x.id,'r');restaurar=null;modoCuenta('entrar');txt('lk-m','Copia restaurada. Entra con el usuario y la contraseña que tenía.')}
@@ -236,7 +322,7 @@ function bitUI(){const g=$('bit-g').value,b=$('bit-q').value.trim().toLowerCase(
 $('bit-g').onchange=$('bit-q').oninput=()=>{bitN=100;bitUI()};$('bit-mas').onclick=()=>{bitN+=100;bitUI()};
 $('f-bit').onsubmit=e=>e.preventDefault();
 $('bit-ver').onclick=()=>{$('d-cfg').close();edit=null;bitN=100;$('bit-g').value=$('bit-q').value='';bitUI();$('d-bit').showModal()};
-function ctaUI(){$('invf').hidden=demo||!S.cfg.llave;$('inv-r').hidden=true;$('inv-u').value=$('inv-c').value='';txt('inv-m','');invUI();$('ctaf').hidden=demo;txt('cta-m','')}
+function ctaUI(){$('recf').hidden=demo||!S.cfg.llave;$('ap-2').hidden=$('ap-3').hidden=true;$('ap-req').value=$('ap-p').value='';txt('ap-m','');soli=null;txt('pr-est',sess?.rec?'Configuradas.':'Sin configurar: si olvidas la contraseña no podrás recuperar la cuenta.');$('invf').hidden=demo||!S.cfg.llave;$('inv-r').hidden=true;$('inv-u').value=$('inv-c').value='';txt('inv-m','');invUI();$('ctaf').hidden=demo;txt('cta-m','')}
 function render(){
   if(gate())return;
   if(!sel)sel=cur();
@@ -466,7 +552,7 @@ addEventListener('hashchange',()=>{route();scrollTo(0,0)});
 async function start(){route();modoCuenta('entrar');render();
   if(!globalThis.crypto?.subtle)return txt('lk-m','Abre la app con https para poder cifrar tus datos.');
   const r=await Correo.regreso().catch(e=>{console.error(e);return null});
-  if(r){route();try{const x=r.sesion,box=leerCaja(x.id);entrarCon({id:x.id,user:x.user,key:x.key,salt:x.salt,iter:x.iter},await (async()=>{const d=await abrir(x.id,x.key,box);if(!await autorizada(x.id,d))throw Error('sin autorización');return d})());alEntrar('Volvió de pedir permiso de correo');await traer(r)}catch(e){console.error(e);txt('lk-m','Entra de nuevo para continuar.')}}
+  if(r){route();try{const x=r.sesion,box=leerCaja(x.id);entrarCon({id:x.id,user:x.user,key:x.key,salt:ub64(box.salt),iter:box.iter,w:box.w,rec:box.rec},await (async()=>{const d=await abrir(x.id,x.key,box);if(!await autorizada(x.id,d))throw Error('sin autorización');return d})());alEntrar('Volvió de pedir permiso de correo');await traer(r)}catch(e){console.error(e);txt('lk-m','Entra de nuevo para continuar.')}}
   navigator.serviceWorker?.register('sw.js').catch(e=>console.warn('sin modo sin conexión',e))}
 start();
 }

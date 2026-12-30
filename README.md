@@ -4,7 +4,7 @@ App web instalable para llevar ingresos, gastos, tarjetas y préstamos. Sugiere 
 
 ## Dónde están los datos
 
-En esta versión de prueba no hay servidor. Los datos se guardan en el navegador de cada dispositivo, cifrados con AES-GCM y una clave derivada de la contraseña (PBKDF2, 600 000 iteraciones). La contraseña no se guarda y no se puede recuperar. Este repositorio no contiene datos de nadie: **no subas aquí copias ni archivos exportados**.
+En esta versión de prueba no hay servidor. Los datos se guardan en el navegador de cada dispositivo, cifrados con AES-GCM y una clave derivada de la contraseña (PBKDF2, 600 000 iteraciones). La contraseña no se guarda. Este repositorio no contiene datos de nadie: **no subas aquí copias ni archivos exportados**.
 
 ## Quién puede tener cuenta
 
@@ -15,6 +15,10 @@ Mientras no haya servidor, esta comprobación ocurre en el navegador: alguien co
 ## Cuentas y bitácora
 
 Cada cuenta es un bloque cifrado aparte, con su propia clave. Dentro va su bitácora: accesos, cambios de movimientos, deudas, fijos y ajustes. El dueño no puede ver la de sus invitados. Los intentos fallidos se guardan fuera del cifrado (solo la hora) hasta la siguiente entrada correcta.
+
+## Recuperar una contraseña
+
+La clave que cifra los datos se guarda envuelta por la contraseña y, aparte, por la recuperación. Para abrir esta última hacen falta a la vez las tres respuestas del usuario y la aprobación firmada del dueño, que vale 24 horas y solo para esa solicitud. El dueño no recibe las respuestas ni los datos. La cuenta principal se recupera con su código de dueño y sus propias respuestas.
 
 ## Activar Gmail y Outlook
 
