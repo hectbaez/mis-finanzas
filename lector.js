@@ -26,6 +26,7 @@ function uno(t){
   const l4=t.match(/(?:terminad[ao]\s*(?:en\s*)?|termina\s*en\s*|ending\s*(?:in\s*)?|[*xX•]{2,}[\s-]*|tarjeta\s+(?:no\.?|n[uú]mero|#)?\s*)(\d{4})\b(?![/-])/i)?.[1]||null;
   return{tipo,monto:best.a,moneda:best.s in MON?MON[best.s]:best.s,fecha:fecha(t),nombre:n,cat:(CATEG.find(([,r])=>r.test(n))||['otros'])[0],ult4:l4}}
 window.Lector={
+  cat:t=>(CATEG.find(([,r])=>r.test(t))||[''])[0],
   correo:(asunto,texto)=>{const r=uno((asunto+'\n'+texto).slice(0,8000));return r?[r]:[]},
   /* Texto pegado: un aviso por párrafo o, si un párrafo trae varios montos en líneas sueltas, uno por línea. */
   texto:t=>t.split(/\n\s*\n/).flatMap(p=>{const l=p.split('\n').map(uno).filter(Boolean);if(l.length>1)return l;const r=uno(p);return r?[r]:[]})};

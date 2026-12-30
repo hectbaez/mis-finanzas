@@ -44,5 +44,6 @@ Ambos permisos son de solo lectura. El token se usa para una búsqueda y no se g
 
 - `app.js`: pantallas, cálculos y cuenta
 - `correo.js`: Gmail y Microsoft Graph
+- `excel.js`: lee .xlsx y .csv para la carga inicial, dentro del dispositivo
 - `lector.js`: reconoce movimientos en los avisos, dentro del dispositivo
 - `sw.js`: permite abrir la app sin conexión
