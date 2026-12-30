@@ -35,6 +35,15 @@ const enMoneda=(id,c)=>{const d=S.debts[id];return d&&dcur(d)!==c?hermanas({...d
 const aDeuda=(v,c,d)=>r2(c===dcur(d)?v:v*tc(c)/(tc(dcur(d))||1));
 /* deudas llevadas a la moneda principal, para comparar y planificar; t = tasa, nbal = saldo en su moneda */
 const deudas=()=>vals('debts').filter(d=>tc(d.cur)).map(d=>{const t=tc(d.cur);return{...d,t,nbal:d.bal,bal:d.bal*t,min:d.min*t}});
+/* Historial de tasas de una deuda: d.rh=[{f:'aaaa-mm-dd',r:tasa anual,m:cuota}], ordenado por fecha; f:'' es la inicial.
+   La cuota solo se guarda en préstamos: en tarjetas el mínimo cambia cada mes. d.rate y d.min son siempre los vigentes. */
+const pct=v=>(+(+v).toFixed(2))+'%',histo=d=>d.rh?.length?d.rh:[{f:'',r:+d.rate,...(d.type==='loan'&&{m:+d.min})}];
+const ponTasa=(h,e)=>[...h.filter(x=>x.f!==e.f),e].sort((x,y)=>x.f<y.f?-1:1).slice(-200);
+const conTasas=(d,h)=>{const u=h.at(-1);return{...d,rate:u.r,...(d.type==='loan'&&u.m!=null&&{min:u.m}),rh:h}};
+// al editar la deuda completa: si cambió la tasa (o la cuota del préstamo), queda anotado con fecha de hoy
+function guardaTasa(old,o){if(!old||dcur(old)!==dcur(o)||old.type!==o.type)return o;const l=o.type==='loan';if(+old.rate===o.rate&&(!l||+old.min===o.min))return old.rh?{...o,rh:old.rh}:o;
+  return{...o,rh:ponTasa(histo(old),{f:today(),r:o.rate,...(l&&{m:o.min})})}}
+const fdia=x=>x?(+x.slice(8))+' '+mname(x.slice(0,7),1)+' '+x.slice(0,4):'';
 const dinero=(v,c)=>c===mon()?{amt:r2(v)}:{amt:r2(v*tc(c)),mo:c,ao:v};
 const dur=n=>n<12?n+(n===1?' mes':' meses'):Math.floor(n/12)+(n<24?' año':' años')+(n%12?' y '+n%12+(n%12===1?' mes':' meses'):'');
 const num=i=>{const v=parseFloat($(i).value);return isFinite(v)?v:0};
@@ -372,7 +381,7 @@ function render(){
   html('todo',td.sort((x,y)=>x[0]-y[0]).slice(0,5).map(x=>x[1]).join('')||'<li class="mute">Nada pendiente por ahora.</li>');
   const six=[5,4,3,2,1,0].map(n=>addM(cur(),-n)).map(m=>{const a=inM(m);return[m,sum(a.filter(x=>x.t==='in'),x=>x.amt),sum(spend(a),x=>x.amt)]}),sm=Math.max(...six.flatMap(x=>[x[1],x[2]]),1);
   html('cols',six.map(([m,i,o])=>`<div title="${mname(m)}: ingresos ${fmt(i)}, gastos ${fmt(o)}"><s style="height:${i/sm*100}%"></s><s style="height:${o/sm*100}%"></s></div>`).join(''));
-  html('colx',six.map(([m,i,o])=>`<span>${mname(m,1)}<br><b>${i||o?(i-o>=0?'+':'−')+new Intl.NumberFormat('es',{notation:'compact',maximumFractionDigits:1}).format(Math.abs(i-o)):''}</b></span>`).join(''));
+  html('colx',six.map(([m,i,o])=>`<span>${mname(m,1)}<br><b>${i||o?(i-o>=0?'+':'−')+new Intl.NumberFormat(CUR[mon()],{notation:'compact',maximumFractionDigits:1}).format(Math.abs(i-o)):''}</b></span>`).join(''));
 
   // movimientos
   html('fijos',fj.map(f=>li(esc(f.name),(f.t==='in'?'Ingreso':esc(cname(f.cat)))+', día '+f.day,(f.t==='in'?'+':'−')+fmt(f.amt),(done.has(f.id)?'<span class="mute sm">Registrado</span>':B('fijo-ok',f.id,'Registrar'))+B('fijo-ed',f.id,'Editar','x')+B('fijo-del',f.id,'Borrar','x'),f.t==='in'?'in':f.cat)).join('')||'<li class="mute">Aún no tienes ingresos ni gastos fijos.</li>');
@@ -403,8 +412,51 @@ function render(){
   const hz=p.months?Math.min(Math.max(p.months,mi.months||600),Math.ceil(p.months*2.5),600):120;
   series=has?{a:p.bal,b:mi.bal,n:Math.max(2,hz)}:null;draw();
   html('cal',has?'<thead><tr><th>Mes</th>'+pl.ds.map(d=>`<th>${esc(nom(d))}</th>`).join('')+'<th>Queda</th></tr></thead><tbody>'+p.rows.slice(0,60).map((r,i)=>`<tr><td>${mname(addM(cur(),i))}</td>${pl.ds.map(d=>`<td>${r[d.id]?fmt(r[d.id],0):'–'}</td>`).join('')}<td><b>${fmt(p.bal[i+1],0)}</b></td></tr>`).join('')+'</tbody>':'');
-  html('debts',vals('debts').sort((x,y)=>(x.grp||x.id).localeCompare(y.grp||y.id)||y.bal*tc(y.cur)-x.bal*tc(x.cur)).map(d=>{const u=d.type==='card'&&d.limit?d.bal/d.limit*100:0,i=d.bal*d.rate/1200;return li(esc(nom(d)),(d.type==='card'?'Tarjeta':'Préstamo')+', '+(+d.rate.toFixed(2))+'% anual. Te cuesta '+fmt(i,undefined,dcur(d))+' de interés al mes.'+(d.bal>0&&d.min<=i?' <b>El mínimo no cubre el interés: la deuda crece.</b>':'')+(u?' Usas '+Math.round(u)+'% del límite'+(u>30?'; conviene bajar de 30%.':'.'):''),fmt(d.bal,undefined,dcur(d))+(tc(d.cur)?eq(d,d.bal*tc(d.cur)):''),B('deuda-ed',d.id,'Editar','x')+B('deuda-del',d.id,'Borrar','x'),d.type==='card'?'deuda':'loan')}).join('')||'<li class="mute">Aún no agregas deudas.</li>');
-}
+  html('debts',vals('debts').sort((x,y)=>(x.grp||x.id).localeCompare(y.grp||y.id)||y.bal*tc(y.cur)-x.bal*tc(x.cur)).map(d=>{const u=d.type==='card'&&d.limit?d.bal/d.limit*100:0,i=d.bal*d.rate/1200;return li(esc(nom(d)),(d.type==='card'?'Tarjeta':'Préstamo')+', '+(+d.rate.toFixed(2))+'% anual. Te cuesta '+fmt(i,undefined,dcur(d))+' de interés al mes.'+(d.bal>0&&d.min<=i?' <b>El mínimo no cubre el interés: la deuda crece.</b>':'')+(u?' Usas '+Math.round(u)+'% del límite'+(u>30?'; conviene bajar de 30%.':'.'):'')+cambioTxt(d),fmt(d.bal,undefined,dcur(d))+(tc(d.cur)?eq(d,d.bal*tc(d.cur)):''),B('tasa',d.id,'Cambiar tasa','x')+B('deuda-ed',d.id,'Editar','x')+B('deuda-del',d.id,'Borrar','x'),d.type==='card'?'deuda':'loan')}).join('')||'<li class="mute">Aún no agregas deudas.</li>');
+  renderHist()}
+const cambioTxt=d=>{const h=histo(d),u=h.at(-1),a=h.at(-2);return a&&a.r!==u.r?' Pasó de '+pct(a.r)+' a '+pct(u.r)+' el '+fdia(u.f)+'.':''};
+/* ---- historial: ingresos, gastos, pagos y tasas ---- */
+let hs=null;
+function renderHist(){
+  const all=vals('movs').filter(x=>x.date.slice(0,7)<=cur()),n=+$('hper').value||60,first=all.reduce((a,x)=>x.date<a?x.date:a,today()).slice(0,7);
+  let ini=addM(cur(),1-n);if(first>ini)ini=first;if(ini>addM(cur(),-2))ini=addM(cur(),-2);
+  const ms=[],M={};for(let m=ini;m<=cur();m=addM(m,1)){ms.push(m);M[m]={m,i:0,g:0,p:0,t:0}}
+  const pd={},ct={};for(const x of all){const o=M[x.date.slice(0,7)];if(!o)continue;
+    if(x.t==='in')o.i+=x.amt;else if(x.cat==='deuda'){o.p+=x.amt;const k=S.debts[x.debt]?x.debt:'';(pd[k]||=[0,0])[0]+=x.amt;pd[k][1]++}
+    else{x.card?o.t+=x.amt:o.g+=x.amt;const k=CAT[x.cat]?x.cat:'otros';ct[k]=(ct[k]||0)+x.amt}}
+  const L=ms.map(m=>M[m]),T=k=>sum(L,o=>o[k]),i=T('i'),g=T('g'),p=T('p'),t=T('t'),q=i-g-p,hay=i+g+p+t>0;
+  txt('hhl',hay?(q<0?'Te faltó':'Te quedó'):'Tu historial');txt('hhn',hay?fmt(Math.abs(q),0):'Sin datos aún');
+  txt('hhs',hay?'Ingresos menos gastos pagados y pagos a deudas, de '+mname(ini)+' a hoy.':'Cuando anotes ingresos, gastos y pagos, aquí verás cómo cambian mes a mes.');
+  const K=(v,l)=>'<div><div class="big">'+fmt(v,0)+'</div><span class="mute">'+l+'</span></div>';
+  html('hkp',K(i,'de ingresos')+K(g,'de gastos pagados')+K(p,'pagados a deudas')+(t?K(t,'en compras con tarjeta'):''));
+  txt('hnt',t?'Las compras con tarjeta suman a tu deuda y no salen de tu dinero hasta que las pagas; por eso van aparte.':'');
+  html('htab','<thead><tr><th>Mes</th><th>Ingresos</th><th>Gastos</th><th>Pagos a deudas</th><th>Quedó</th>'+(t?'<th>Compras con tarjeta</th>':'')+'</tr></thead><tbody>'+[...L].reverse().map(o=>{const z=o.i-o.g-o.p;return'<tr><td>'+mname(o.m)+'</td>'+[o.i,o.g,o.p].map(v=>'<td>'+(v?fmt(v,0):'–')+'</td>').join('')+'<td><b>'+(z<0?'−':'')+fmt(Math.abs(z),0)+'</b></td>'+(t?'<td>'+(o.t?fmt(o.t,0):'–')+'</td>':'')+'</tr>'}).join('')+'</tbody>');
+  const P=Object.entries(pd).sort((x,y)=>y[1][0]-x[1][0]),pm=Math.max(...P.map(x=>x[1][0]),1);
+  html('hpag',P.map(([k,[v,c]])=>bar(k?nom({...S.debts[k],id:k}):'Deudas borradas',v,pm,0,0,c+(c===1?' pago':' pagos'))).join('')||'<p class="mute">No hay pagos a deudas en este periodo.</p>');
+  const C=Object.entries(ct).sort((x,y)=>y[1]-x[1]),cm=Math.max(...C.map(x=>x[1]),1);
+  html('hcat',C.map(([k,v])=>bar(cname(k),v,cm,0,0,'',k)).join('')||'<p class="mute">No hay gastos en este periodo.</p>');
+  html('htas',vals('debts').sort((x,y)=>(x.grp||x.id).localeCompare(y.grp||y.id)).map(d=>{const H=histo(d);return'<li class="li"><div class="t"><h3>'+esc(nom(d))+'</h3><p class="mute sm">Hoy: '+pct(d.rate)+' anual'+(d.type==='loan'?', cuota '+fmt(d.min,undefined,dcur(d)):'')+'.'+(H.length<2?' Sin cambios registrados.':'')+'</p></div>'+B('tasa',d.id,'Cambiar tasa')+(H.length<2?'':'<svg class="hr" data-hr="'+esc(d.id)+'" role="img" aria-label="Tasa anual de '+esc(nom(d))+' en el tiempo"></svg>'+listaTasas(d,5))+'</li>'}).join('')||'<li class="mute">Aún no agregas deudas.</li>');
+  hs=L;drawH()}
+/* cambios de tasa, del más reciente al más viejo */
+function listaTasas(d,max,borrar){const H=histo(d);return'<ul class="tl">'+H.map((e,i)=>{const a=H[i-1],n=v=>fmt(v,undefined,dcur(d)),dr=a?Math.round((e.r-a.r)*100)/100:0;
+  const c=e.m==null?'':!a||a.m==null||a.m===e.m?(a&&dr?'':'cuota '+n(e.m)):'cuota de '+n(a.m)+' a '+n(e.m);
+  return'<li><b>'+(!a||!dr?pct(e.r):pct(a.r)+' → '+pct(e.r))+'</b><span>'+[dr?(dr>0?'subió ':'bajó ')+String(Math.abs(dr))+(Math.abs(dr)===1?' punto':' puntos'):'',c].filter(Boolean).join(', ')+'</span><span class="mute">'+(e.f?'Desde '+esc(fdia(e.f)):'Inicial')+'</span>'+(borrar&&H.length>1?'<button type="button" class="x" data-act="tasa-del" data-id="'+esc(d.id)+'" data-f="'+esc(e.f)+'">Borrar</button>':'')+'</li>'}).reverse().slice(0,max).join('')+'</ul>'+(H.length>max?'<p class="mute sm">Hay '+(H.length-max)+' más en «Cambiar tasa».</p>':'')}
+function drawH(hov){
+  for(const v of document.querySelectorAll('svg[data-hr]'))drawR(v);
+  const sv=$('hsvg'),w=sv.clientWidth;if(!w||!hs)return;
+  const n=hs.length,H=240,l=52,r=4,t=14,bt=26,mx=Math.max(...hs.flatMap(o=>[o.i,o.g,o.p]),1)*1.04,gw=(w-l-r)/n,bw=Math.max(1.5,Math.min(18,(gw*.78-4)/3)),Y=v=>t+(1-v/mx)*(H-t-bt),cp=new Intl.NumberFormat(CUR[mon()],{notation:'compact',maximumFractionDigits:1});
+  let g='';for(const k of[0,.5,1]){const v=mx/1.04*k,y=Y(v);g+='<path d="M'+l+' '+y+'H'+(w-r)+'" stroke="var(--line)"/><text x="'+(l-8)+'" y="'+(y+4)+'" text-anchor="end" style="fill:var(--mute)">'+cp.format(v)+'</text>'}
+  if(hov!=null)g+='<rect x="'+(l+hov*gw)+'" y="'+t+'" width="'+gw+'" height="'+(H-t-bt)+'" fill="var(--soft)"/>';
+  const k=Math.ceil((n>12?52:34)/gw);
+  hs.forEach((o,i)=>{const x0=l+i*gw+(gw-bw*3-4)/2;['i','g','p'].forEach((c,j)=>{if(!(o[c]>0))return;const x=x0+j*(bw+2),y=Y(o[c]),b=Y(0),q=Math.min(4,bw/2,b-y);g+='<path d="M'+x+' '+b+'V'+(y+q)+'q0 '+-q+' '+q+' '+-q+'h'+(bw-2*q)+'q'+q+' 0 '+q+' '+q+'V'+b+'Z" fill="var(--c'+(j+1)+')"/>'});
+    if((n-1-i)%k===0)g+='<text x="'+Math.min(w-r-(n>12?20:12),l+(i+.5)*gw)+'" y="'+(H-7)+'" text-anchor="middle">'+mname(o.m,1)+(n>12?' '+o.m.slice(2,4):'')+'</text>'});
+  sv.innerHTML=g;const T=$('htip');T.hidden=hov==null;
+  if(hov!=null){const o=hs[hov];T.innerHTML=[mname(o.m),'Ingresos '+fmt(o.i,0),'Gastos '+fmt(o.g,0),'Pagos '+fmt(o.p,0)].map(esc).join('<br>');T.style.left=Math.max(0,Math.min(l+(hov+.5)*gw-T.offsetWidth/2,w-T.offsetWidth))+'px'}}
+/* una línea escalonada por deuda: la tasa vale igual hasta el siguiente cambio */
+function drawR(sv){const d=S.debts[sv.dataset.hr],w=sv.clientWidth;if(!d||!w)return;const h=histo(d),D=x=>Date.parse(x+'T00:00:00'),fin=D(today()),p0=D((h.find(e=>e.f)||{f:today()}).f),sp=Math.max(fin-p0,30*864e5),a=h[0].f?p0:p0-sp*.3,b=Math.max(fin,a+30*864e5);
+  const rs=h.map(e=>e.r),lo=Math.min(...rs),hi=Math.max(...rs),pa=(hi-lo)*.15||1,X=t=>4+(t-a)/(b-a)*(w-14),Y=v=>28+(1-(v-lo+pa)/(hi-lo+2*pa))*62;let g='<path d="M4 98H'+(w-10)+'" stroke="var(--line)"/>',P='',ult=-99;
+  h.forEach((e,i)=>{const x=e.f?X(D(e.f)):X(a),y=Y(e.r),fx=h[i+1]?X(D(h[i+1].f)):X(b);P+=(i?'V'+y:'M'+x+' '+y)+'H'+fx;const f=i===h.length-1,tx=f&&fx-x<52?Math.max(x,fx-48):x+(i?5:0);if(f||(fx-x>50&&tx-ult>56)){g+='<text x="'+tx+'" y="'+(y-8)+'" style="font-weight:700">'+pct(e.r)+'</text>';ult=tx}});
+  const ini=h[0].f||h.find(e=>e.f)?.f||'';g+='<path d="'+P+'" fill="none" stroke="var(--c1)" stroke-width="2"/><circle cx="'+X(b)+'" cy="'+Y(h.at(-1).r)+'" r="4" fill="var(--c1)" stroke="var(--card)" stroke-width="2"/><text x="'+X(p0)+'" y="116" style="fill:var(--mute)"'+(X(p0)>w-120?' text-anchor="end"':'')+'>'+esc(fdia(ini))+'</text>'+(X(p0)<w-170?'<text x="'+(w-10)+'" y="116" text-anchor="end" style="fill:var(--mute)">hoy</text>':'');sv.innerHTML=g}
 function plan0(b,adv){const o=S.cfg;S.cfg={...o,cuts:true};const r=plan(b,adv);S.cfg=o;return r}
 function draw(hov){
   const sv=$('chart').firstElementChild,w=sv.clientWidth;if(!w||!series)return;
@@ -420,6 +472,8 @@ function draw(hov){
 }
 {const ch=$('chart');ch.onpointermove=e=>{if(series){const q=ch.getBoundingClientRect();draw(Math.max(0,Math.min(series.n,Math.round((e.clientX-q.left-4)/(q.width-16)*series.n))))}};ch.onpointerleave=()=>draw();
 const ro=new ResizeObserver(()=>draw());ro.observe(ch)}
+{const ch=$('hchart');ch.onpointermove=e=>{if(hs){const q=ch.getBoundingClientRect(),i=Math.floor((e.clientX-q.left-52)/(q.width-56)*hs.length);drawH(i>=0&&i<hs.length?i:undefined)}};ch.onpointerleave=()=>drawH();new ResizeObserver(()=>drawH()).observe(ch)}
+$('hper').onchange=()=>renderHist();
 ch_note();function ch_note(){const p=document.createElement('p');p.className='sm';p.innerHTML='<span class="key"></span>Con tu plan &nbsp; <span class="key l"></span>Pagando solo mínimos';$('chart').before(p)}
 
 /* ---- formularios ---- */
@@ -450,6 +504,7 @@ function open(k,e){if(locked)return;if(!ready)return toast('Espera a que carguen
   if(k==='fijo'){txt('fijo-h',(o?'Editar ':'Nuevo ')+(e.t==='in'?'ingreso':'gasto')+' fijo');fill('fijo',o?{name:o.name,amt:o.amt,day:o.day,cat:o.cat||'viv'}:{day:1})}
   if(k==='deuda'){txt('deuda-h',o?'Editar deuda':'Nueva deuda');$('saldos').textContent='';if(o){fill('deuda',{type:o.type,name:o.name,day:o.day,l4:o.l4||''});hermanas({...o,id:e.id}).forEach(addSaldo)}else addSaldo()}
   if(k==='pago'){{const d=S.debts[e.id];txt('pago-h','Pago a '+nom({...d,id:e.id}));monedaEn('pago-cur',[dcur(d),...conTasa()],dcur(d))}fill('pago',{amt:e.amt?Math.round(e.amt*100)/100:'',date:today()})}
+  if(k==='tasa'){const d=S.debts[e.id];txt('tasa-h','Tasa de '+nom({...d,id:e.id}));$('tasa-lm').hidden=d.type!=='loan';$('tasa-date').max=today();fill('tasa',{rate:'',per:'1',date:today(),min:d.type==='loan'?+d.min:''});tasaUI()}
   if(k==='cfg'){ctaUI();$('cfg-cur').value=mon();tasasUI();let v='auto';try{v=localStorage.getItem('vista')||v}catch{}$('cfg-vista').value=v}
   if(k==='bank'){$('bank-from').value=S.cfg.bank||'';bankUI();step(null)}
   sync();$('d-'+k).showModal()}
@@ -459,11 +514,23 @@ onsub('mov',()=>{const t=$('mov-t').value,c=$('mov-cur').value||mon(),v=num('mov
 onsub('fijo',()=>{const o={t:edit.t,name:$('fijo-name').value.trim(),amt:num('fijo-amt'),day:num('fijo-day')};if(o.t==='out')o.cat=$('fijo-cat').value;put('fijos',edit.id||newId(),o)});
 onsub('deuda',()=>{const y=$('deuda-type').value,filas=[...document.querySelectorAll('#saldos .saldo')].slice(0,y==='card'?99:1),g=(edit?.id&&(S.debts[edit.id].grp||edit.id))||newId(),antes=edit?.id?hermanas({...S.debts[edit.id],id:edit.id}).map(d=>d.id):[],tasas={...S.cfg.tc},ids=[];
   filas.forEach((el,i)=>{const n=el.dataset.n,c=$('ds-c-'+n).value,id=el.dataset.id||(i||S.debts[g]?newId():g),o={type:y,name:$('deuda-name').value.trim(),cur:c,grp:g,bal:num('ds-bal-'+n),rate:Math.round(num('ds-rate-'+n)*num('ds-per-'+n)*1e4)/1e4,min:num('ds-min-'+n),day:num('deuda-day')};
-    if(y==='card'&&num('ds-limit-'+n))o.limit=num('ds-limit-'+n);if(y==='card'&&$('deuda-l4').value)o.l4=$('deuda-l4').value;if(c!==mon())tasas[c]=num('ds-tc-'+n);ids.push(id);put('debts',id,o)});
+    if(y==='card'&&num('ds-limit-'+n))o.limit=num('ds-limit-'+n);if(y==='card'&&$('deuda-l4').value)o.l4=$('deuda-l4').value;if(c!==mon())tasas[c]=num('ds-tc-'+n);ids.push(id);put('debts',id,guardaTasa(S.debts[id],o))});
   antes.filter(i=>!ids.includes(i)).forEach(i=>put('debts',i,null));if(JSON.stringify(tasas)!==JSON.stringify(S.cfg.tc||{}))cfg({tc:tasas})},()=>{
   const l=[...document.querySelectorAll('#saldos .saldo')],c=l.map(x=>$('ds-c-'+x.dataset.n).value);if(new Set(c).size<c.length)return'Hay dos saldos en la misma moneda. Deja uno por moneda.';
   if(l.some(x=>num('ds-bal-'+x.dataset.n)>0&&!num('ds-min-'+x.dataset.n)))return'Escribe el pago mínimo de cada saldo pendiente.'});
 onsub('pago',()=>{const d=S.debts[edit.id],v=num('pago-amt'),c=$('pago-cur').value||dcur(d);if(!d)return;setMov(newId(),{t:'out',cat:'deuda',debt:edit.id,...dinero(v,c),app:Math.min(aDeuda(v,c,d),d.bal),date:$('pago-date').value,note:''});toast('Pago anotado')},()=>S.debts[edit.id]&&!tc(S.debts[edit.id].cur)?'Falta la tasa de cambio de '+dcur(S.debts[edit.id])+'. Escríbela en Ajustes.':'');
+/* cambio de tasa con fecha; una fecha anterior sirve para completar el historial */
+const nuevaTasa=()=>Math.round(num('tasa-rate')*num('tasa-per')*1e4)/1e4;
+function tasaUI(){const d=S.debts[edit?.id];if(!d)return;const l=d.type==='loan';txt('tasa-hoy','Hoy: '+pct(d.rate)+' anual'+(l?', cuota '+fmt(d.min,undefined,dcur(d)):'')+'.');
+  const v=$('tasa-rate').value===''?null:nuevaTasa(),f=$('tasa-date').value,u=histo(d).at(-1),i=v==null?0:(v-d.rate)*d.bal/1200;
+  txt('tasa-ef',v==null?'':f<u.f?'Hay un cambio más reciente, del '+fdia(u.f)+': este solo completa el historial.':Math.abs(i)<.005?'':'Con '+pct(v)+' anual pagarás cerca de '+fmt(Math.abs(i),undefined,dcur(d))+(i>0?' más':' menos')+' de interés al mes.'+(l&&d.bal>0&&num('tasa-min')<=d.bal*v/1200?' Ojo: esa cuota no cubre el interés.':''));
+  html('tasa-l',listaTasas({...d,id:edit.id},200,true))}
+$('tasa-rate').oninput=$('tasa-per').onchange=$('tasa-date').onchange=$('tasa-min').oninput=tasaUI;
+const cambiaTasa=(id,h,a,t)=>{const old=S.debts[id],d=conTasas(old,h);enSilencio(()=>put('debts',id,d));anota('debts',a,t);return()=>{enSilencio(()=>put('debts',id,old));anota('debts','Deshizo un cambio de tasa','de '+nom({...old,id}))}};
+onsub('tasa',()=>{const id=edit.id,d=S.debts[id],l=d.type==='loan',f=$('tasa-date').value,v=nuevaTasa(),e={f,r:v,...(l&&{m:num('tasa-min')})},a=histo(d).findLast(x=>x.f<=f);
+  toast(nom({...d,id})+': '+pct(v)+' anual desde el '+fdia(f),cambiaTasa(id,ponTasa(histo(d),e),'Cambió la tasa',nom({...d,id})+': '+(a?pct(a.r)+' → ':'')+pct(v)+' anual'+(l&&a?.m!==e.m?', cuota '+fmt(e.m,undefined,dcur(d)):'')+', desde el '+fdia(f)))},()=>{
+  const d=S.debts[edit?.id],f=$('tasa-date').value,l=d?.type==='loan';if(!d)return'Esa deuda ya no existe.';if(f>today())return'La fecha no puede ser futura. Regístralo el día que empiece.';if(l&&d.bal>0&&!num('tasa-min'))return'Escribe la cuota.';
+  const a=histo(d).findLast(x=>x.f<=f);if(a&&a.r===nuevaTasa()&&(!l||a.m==null||a.m===num('tasa-min')))return'Esa ya era la tasa en esa fecha. No hay nada que cambiar.'});
 onsub('cfg',()=>{vista($('cfg-vista').value);draw();const n=$('cfg-cur').value,o={cur:n},t={};
   for(const i of document.querySelectorAll('#tasas input[data-x]')){const v=parseFloat(i.value);if(v>0)t[i.dataset.x]=v}
   const xc=$('tc-mas').value,xv=num('tc-val');if(xc&&xc!==mon()&&xv>0)t[xc]=xv;
@@ -483,6 +550,7 @@ const ACT={xl:()=>abrirCarga(),mov:()=>open('mov'),'mov-ed':id=>open('mov',{id})
 'fijo-in':()=>open('fijo',{t:'in'}),'fijo-out':()=>open('fijo',{t:'out'}),'fijo-ed':id=>open('fijo',{id,t:S.fijos[id].t}),'fijo-del':id=>del('fijos',id,'Fijo borrado'),
 'fijo-ok':id=>{const f=S.fijos[id],n=newId(),o={t:f.t,amt:f.amt,date:cur()+'-'+pad(Math.min(f.day,+today().slice(8))),note:f.name,fijo:id};if(f.cat)o.cat=f.cat;setMov(n,o);toast(f.name+' registrado',()=>setMov(n,null))},
 deuda:()=>open('deuda'),'deuda-ed':id=>open('deuda',{id}),'deuda-del':id=>del('debts',id,'Deuda borrada'),
+tasa:id=>open('tasa',{id}),'tasa-del':(id,e)=>{const d=S.debts[id],h=d&&histo(d),x=h?.find(y=>y.f===e.dataset.f);if(!x||h.length<2||!confirm('¿Borrar la tasa de '+pct(x.r)+(x.f?' del '+fdia(x.f):' inicial')+'? No se puede deshacer.'))return;cambiaTasa(id,h.filter(y=>y!==x),'Borró un cambio de tasa',nom({...d,id})+': '+pct(x.r)+(x.f?', del '+fdia(x.f):', inicial'));if(S.debts[id].type==='loan')$('tasa-min').value=S.debts[id].min;tasaUI()},
 pago:id=>{const b=base(),p=plan(b,advice(b)),d=p.ds.find(x=>x.id===id);open('pago',{id,amt:d?Math.max(0,((p.p.rows[0][id]||0)-d.paid)/d.t):0})},
 tope:(c,e)=>{const o=S.cfg.bud||{};cfg({bud:{...o,[c]:+e.dataset.v}});toast('Tope puesto',()=>cfg({bud:o}))},demo:()=>startDemo(),bank:()=>demo?toast('Sal del ejemplo para traer tus movimientos'):open('bank')};
 document.addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(a)ACT[a.dataset.act](a.dataset.id,a);if(e.target.closest('[data-close]')){e.target.closest('dialog').close();edit=null}});
@@ -596,6 +664,7 @@ let real=null;
 function startDemo(){
   real={S,ready};demo=true;ready=true;S={movs:{},debts:{},fijos:{},log:[],cfg:{cur:S.cfg.cur||'USD'}};
   S.debts={d1:{type:'card',name:'Tarjeta azul',bal:3200,rate:34,min:110,day:12,limit:5000},d2:{type:'card',name:'Tarjeta tienda',bal:850,rate:28,min:40,day:20,limit:1500},d3:{type:'loan',name:'Préstamo auto',bal:7400,rate:11,min:260,day:5}};
+  {const f=n=>addM(cur(),-n)+'-01';S.debts.d3.rh=[{f:'',r:9.5,m:250},{f:f(3),r:10.25,m:255},{f:f(1),r:11,m:260}];S.debts.d1.rh=[{f:'',r:36},{f:f(2),r:34}]}
   S.fijos={f1:{t:'in',name:'Sueldo',amt:2900,day:1},f2:{t:'out',name:'Renta',amt:850,cat:'viv',day:3},f3:{t:'out',name:'Internet y celular',amt:95,cat:'serv',day:8},f4:{t:'out',name:'Streaming y gimnasio',amt:78,cat:'subs',day:10}};
   const L=[['super',95,4],['super',110,11],['super',88,18],['super',102,25],['trans',60,6],['trans',72,16],['trans',55,26],['rest',64,7],['rest',85,14],['rest',72,21],['rest',90,27],['ropa',140,15],['ocio',55,20],['salud',45,9],['serv',88,12],['otros',60,23]];
   let k=0;const add=o=>S.movs['m'+(k++)]=o;
@@ -608,8 +677,8 @@ $('bdemo').onclick=()=>{demo=false;({S,ready}=real);sel=cur();$('bdemo').hidden=
 let base0='';const note=t=>{txt('notet',t);$('note').hidden=!t},say=t=>{base0=t;if(!demo)note(t)};
 
 /* ---- arranque ---- */
-function route(){const h=location.hash.slice(1);tab=['resumen','movimientos','recortes','deudas'].includes(h)?h:'resumen';
-  for(const a of document.querySelectorAll('nav a')){const on=a.hash==='#'+tab;on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');$('v-'+a.hash.slice(1)).hidden=!on}draw()}
+function route(){const h=location.hash.slice(1);tab=['resumen','movimientos','recortes','deudas','historial'].includes(h)?h:'resumen';
+  for(const a of document.querySelectorAll('nav a')){const on=a.hash==='#'+tab;on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');$('v-'+a.hash.slice(1)).hidden=!on}draw();drawH()}
 addEventListener('hashchange',()=>{route();scrollTo(0,0)});
 async function start(){route();modoCuenta('entrar');render();
   if(!globalThis.crypto?.subtle)return txt('lk-m','Abre la app con https para poder cifrar tus datos.');

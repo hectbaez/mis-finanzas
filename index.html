@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/192.png"><link rel="apple-touch-icon" href="icons/180.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Finanzas"><meta name="theme-color" content="#12655b"></head><body>
 <script src="vista.js"></script>
-<header><div class="wrap"><h1>Mis finanzas</h1><nav aria-label="Secciones"><a href="#resumen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Resumen</a><a href="#movimientos"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v15m0 0l-3-3m3 3l3-3M17 20V5m0 0l-3 3m3-3l3 3"/></svg>Movimientos</a><a href="#recortes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l6 6 4-4 6 7m0-5v5h-5"/></svg>Recortar</a><a href="#deudas"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3 10h18M7 15h3"/></svg>Deudas</a></nav><div class="row"><button id="bcfg">Ajustes</button><button id="badd">+ Anotar</button></div></div></header>
+<header><div class="wrap"><h1>Mis finanzas</h1><nav aria-label="Secciones"><a href="#resumen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Resumen</a><a href="#movimientos"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v15m0 0l-3-3m3 3l3-3M17 20V5m0 0l-3 3m3-3l3 3"/></svg>Movimientos</a><a href="#recortes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l6 6 4-4 6 7m0-5v5h-5"/></svg>Recortar</a><a href="#deudas"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3 10h18M7 15h3"/></svg>Deudas</a><a href="#historial"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16v-4M12 16V5M17 16V9"/></svg>Historial</a></nav><div class="row"><button id="bcfg">Ajustes</button><button id="badd">+ Anotar</button></div></div></header>
 <div id="note" role="status" hidden><div class="wrap row sp"><span id="notet"></span><button id="bdemo" class="x" hidden>Salir del ejemplo</button></div></div>
 
 <div id="lock"><form id="f-lock"><span class="ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6zM9 11V8a3 3 0 016 0v3"/></svg></span><h2 id="lk-h">Entra a tu cuenta</h2>
@@ -66,6 +66,16 @@
     <details><summary>Ver el calendario de pagos</summary><div class="scroll"><table id="cal"></table></div></details></div></section>
   <section><div class="wrap"><h2>Tus deudas</h2><ul id="debts"></ul></div></section>
 </div>
+<div id="v-historial" hidden>
+  <div class="hero"><div class="wrap"><div class="row"><label for="hper">Periodo</label><select id="hper"><option value="6">6 meses</option><option value="12" selected>12 meses</option><option value="24">24 meses</option><option value="0">Todo, hasta 5 años</option></select></div>
+    <p id="hhl" style="margin:22px 0 0;font-weight:600;font-size:18px"></p><div class="big" id="hhn"></div><p id="hhs" style="margin-top:12px"></p></div></div>
+  <section><div class="wrap"><h2>Ingresos, gastos y pagos</h2><div class="kp" id="hkp"></div><p class="mute sm" id="hnt"></p>
+    <p class="sm"><span class="key c1"></span>Ingresos &nbsp; <span class="key c2"></span>Gastos pagados &nbsp; <span class="key c3"></span>Pagos a deudas</p>
+    <div id="hchart"><svg id="hsvg" role="img" aria-label="Ingresos, gastos y pagos a deudas por mes. Los valores están en la tabla."></svg><div id="htip" hidden></div></div>
+    <details><summary>Ver la tabla por mes</summary><div class="scroll"><table id="htab"></table></div></details></div></section>
+  <section><div class="wrap"><h2>Tasas de tus deudas</h2><p class="mute">Cuando el banco te cambie la tasa o la cuota, regístralo aquí. El plan de pagos usa siempre la vigente.</p><ul id="htas"></ul></div></section>
+  <section><div class="wrap g2"><div><h2>Pagos por deuda</h2><div id="hpag"></div></div><div><h2>Gastos por categoría</h2><p class="mute sm">Incluye las compras con tarjeta.</p><div id="hcat"></div></div></div></section>
+</div>
 <div class="wrap mute sm" style="padding-block:20px"><p>Las sugerencias son cálculos orientativos hechos con lo que anotas, no asesoría financiera profesional. Confirma saldos, tasas y mínimos en tu estado de cuenta.</p></div>
 </main>
 
@@ -81,6 +91,12 @@
 <div class="two"><label>Monto al mes<input id="fijo-amt" type="number" min="0.01" step="any" inputmode="decimal" required></label><label>Día del mes<input id="fijo-day" type="number" min="1" max="31" step="1" required></label></div>
 <label id="fijo-lc">Categoría<select id="fijo-cat"></select></label>
 <div class="row"><button class="p">Guardar</button><button type="button" data-close>Cancelar</button></div></form></dialog>
+<dialog id="d-tasa"><form id="f-tasa"><h2 id="tasa-h">Cambiar tasa</h2><p id="tasa-hoy" class="mute" style="margin:0"></p>
+<div class="two"><label>Nueva tasa de interés (%)<input id="tasa-rate" type="number" min="0" max="999" step="any" inputmode="decimal" required></label><label>La tasa es<select id="tasa-per"><option value="1">Anual</option><option value="12">Mensual</option></select></label></div>
+<div class="two"><label>Vale desde<input id="tasa-date" type="date" required></label><label id="tasa-lm">Cuota desde esa fecha<input id="tasa-min" type="number" min="0" step="any" inputmode="decimal"></label></div>
+<p id="tasa-ef" role="status" style="margin:0"></p>
+<div class="row"><button class="p">Guardar cambio</button><button type="button" data-close>Cerrar</button></div>
+<h3>Cambios registrados</h3><div id="tasa-l"></div></form></dialog>
 <dialog id="d-deuda"><form id="f-deuda"><h2 id="deuda-h">Deuda</h2>
 <div class="two"><label>Tipo<select id="deuda-type"><option value="card">Tarjeta de crédito</option><option value="loan">Préstamo</option></select></label><label>Nombre<input id="deuda-name" maxlength="60" placeholder="Banco o apodo" required></label></div>
 <label>Día límite de pago<input id="deuda-day" type="number" min="1" max="31" step="1" required></label>
