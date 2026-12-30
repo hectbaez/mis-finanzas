@@ -171,7 +171,7 @@ async function abrirPara(llave,o,aad){const k=await crypto.subtle.importKey('pkc
   z=new Uint8Array(await crypto.subtle.deriveBits({name:'ECDH',public:await crypto.subtle.importKey('raw',p,ECDH,false,[])},k,256));return abrirSello(await hkdf(z,p,'mf-ecdh:'+aad),o,aad)}
 async function claveRec(id,resp,salt,iter,secreto){const k=await crypto.subtle.importKey('raw',te.encode(JSON.stringify(resp.map(llano))),'PBKDF2',false,['deriveBits']),
   b=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:iter},k,256));return hkdf(junta(b,secreto),salt,'mf-rec:'+id)}
-async function hacerRec(id,raw,{q,a}){const secreto=azar(32),salt=azar(16);return{q,salt:b64(salt),iter:ITER,e:await sellarPara(ACC.pub,secreto,'esc:'+id),...await sellar(await claveRec(id,a,salt,ITER,secreto),raw,id+':r')}}
+async function hacerRec(id,raw,{q,a},acc){const secreto=azar(32),salt=azar(16);return{q,...(acc&&{a:acc}),salt:b64(salt),iter:ITER,e:await sellarPara(ACC.pub,secreto,'esc:'+id),...await sellar(await claveRec(id,a,salt,ITER,secreto),raw,id+':r')}}
 /* tres preguntas con respuesta dentro de un contenedor */
 function pintaPreg(c,q){html(c,[0,1,2].map(i=>`<label>Pregunta ${i+1}<select data-q>${PREG.map((p,n)=>`<option value="${n}"${n===(q?.[i]??i)?' selected':''}>${p}</option>`).join('')}</select></label><label>Respuesta ${i+1}<input data-r autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="100"></label>`).join(''))}
 function leePreg(c,usuario){const q=[...$(c).querySelectorAll('[data-q]')].map(x=>+x.value),a=[...$(c).querySelectorAll('[data-r]')].map(x=>x.value),l=a.map(llano);
@@ -189,13 +189,15 @@ function entrarCon(se,data){sess=se;S=limpio(data);ready=true;sel=cur();seenAt=D
 const ACC=window.CONFIG?.acceso,FIRMA={name:'ECDSA',hash:'SHA-256'},EC={name:'ECDSA',namedCurve:'P-256'};
 const url64=b=>b64(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''),deUrl=t=>ub64(t.replace(/-/g,'+').replace(/_/g,'/'));
 async function firmar(llave,o){const k=await crypto.subtle.importKey('pkcs8',ub64(llave),EC,false,['sign']),p=te.encode(JSON.stringify(o));return'MF1.'+url64(p)+'.'+url64(await crypto.subtle.sign(FIRMA,k,p))}
-async function leerPase(t){try{const[v,p,x]=String(t).split('.');if(v!=='MF1')return null;const k=await crypto.subtle.importKey('raw',ub64(ACC.pub),EC,false,['verify']),b=deUrl(p);
-  return await crypto.subtle.verify(FIRMA,k,deUrl(x),b)?JSON.parse(td.decode(b)):null}catch{return null}}
-const autorizada=async(id,d)=>(await leerPase(d?.cfg?.acc))?.u===id;
+/* Todo pase va firmado por el dueño y sirve para un solo usuario. */
+async function leerPase(t){try{const z=String(t).split('.');if(z.length!==3||z[0]!=='MF1')return null;const k=await crypto.subtle.importKey('raw',ub64(ACC.pub),EC,false,['verify']),b=deUrl(z[1]);
+  return await crypto.subtle.verify(FIRMA,k,deUrl(z[2]),b)?JSON.parse(td.decode(b)):null}catch{return null}}
+const esCuenta=(p,id)=>!!p&&p.u===id&&(p.r==='i'||p.r==='d');
+const autorizada=async(id,d)=>esCuenta(await leerPase(d?.cfg?.acc),id);
 /* canjea un código por lo que se guarda en la cuenta; devuelve texto si no sirve */
 async function canjear(t,id){t=t.trim();if(!t)return'Escribe el código que te dieron.';
   const m=t.match(/MF1\.[\w-]+\.[\w-]+/);
-  if(m){const p=await leerPase(m[0]);if(!p||p.r==='rec')return'Ese código no es válido.';if(p.u!==id)return'Esa invitación es para otro usuario. Escribe el usuario exacto que te dieron.';if(p.x&&p.x<Date.now())return'Esa invitación ya venció. Pide otra.';return{acc:m[0]}}
+  if(m){const p=await leerPase(m[0]);if(!p||p.r!=='i')return'Ese código no es válido.';if(p.u!==id)return'Esa invitación es para otro usuario. Escribe el usuario exacto que te dieron.';if(p.x&&p.x<Date.now())return'Esa invitación ya venció. Pide otra.';return{acc:m[0]}}
   try{const k=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',te.encode('mf-dueno:'+t.toUpperCase().replace(/[^A-Z2-7]/g,''))),'AES-GCM',false,['decrypt']),
     llave=b64(await crypto.subtle.decrypt({name:'AES-GCM',iv:ub64(ACC.iv)},k,ub64(ACC.llave)));return{llave,acc:await firmar(llave,{u:id,r:'d'})}}
   catch{return'Ese código no es válido.'}}
@@ -216,7 +218,7 @@ async function pedirRec(u){const id=await userId(u),box=leerCaja(id);
   if(!box)return'Esa cuenta no está en este dispositivo.';
   if(!box.rec)return'Esa cuenta no tiene preguntas de seguridad, así que no se puede recuperar.';
   let p=leePide(id);if(!p||p.e!==box.rec.e.ct){const k=await crypto.subtle.generateKey(ECDH,true,['deriveBits']),
-      req='MP1.'+url64(te.encode(JSON.stringify({n:u,u:id,k:b64(await crypto.subtle.exportKey('raw',k.publicKey)),e:box.rec.e})));
+      req='MP1.'+url64(te.encode(JSON.stringify({n:u,u:id,k:b64(await crypto.subtle.exportKey('raw',k.publicKey)),e:box.rec.e,...(box.rec.a&&{a:box.rec.a})})));
     p={req,llave:b64(await crypto.subtle.exportKey('pkcs8',k.privateKey)),x:Date.now()+RATO,n:0,e:box.rec.e.ct};localStorage.setItem(PIDE+id,JSON.stringify(p));apuntaFuera(id,'c')}
   recu={id,u};$('rc-req').value=p.req;txt('rc-num',await numero(p.req));html('rc-preg',box.rec.q.map((n,i)=>'<label>'+esc(PREG[n]||'Pregunta '+(i+1))+'<input data-r autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="100"></label>').join(''));
   $('rc-1').hidden=true;$('rc-2').hidden=false;return''}
@@ -234,7 +236,7 @@ async function usarRec(){const{id,u}=recu,box=leerCaja(id),p=leePide(id),n=$('rc
   catch{apuntaFuera(id,'x');p.n++;const q=5-p.n;if(q<=0){localStorage.removeItem(PIDE+id);verRec(true);$('rc-u').value=u;return'Demasiados intentos. Haz una solicitud nueva y pide otra aprobación.'}
     localStorage.setItem(PIDE+id,JSON.stringify(p));return'Alguna respuesta no es correcta. Te '+(q===1?'queda 1 intento.':'quedan '+q+' intentos.')}
   if(!await autorizada(id,d))return'Esta cuenta no está autorizada.';
-  const se={id,user:u,key,...await envolver(id,n,raw),rec:await hacerRec(id,raw,{q:box.rec.q,a})};d=limpio(d);await guardar(se,d);localStorage.removeItem(PIDE+id);
+  const se={id,user:u,key,...await envolver(id,n,raw),rec:await hacerRec(id,raw,{q:box.rec.q,a},d.cfg.acc)};d=limpio(d);await guardar(se,d);localStorage.removeItem(PIDE+id);
   verRec(false);entrarCon(se,d);alEntrar('Restableció la contraseña con aprobación');return''}
 $('f-rec').onsubmit=async e=>{e.preventDefault();const b=[$('rc-go'),$('rc-ok')];b.forEach(x=>x.disabled=true);txt('rc-m','Un momento…');
   try{txt('rc-m',recu?await usarRec():$('rc-u').value.trim().length<3?'Escribe tu usuario.':await pedirRec($('rc-u').value.trim()))}catch(x){console.error(x);txt('rc-m','No se pudo completar. Intenta otra vez.')}finally{b.forEach(x=>x.disabled=false)}};
@@ -243,21 +245,33 @@ async function mandar(t,campo,aviso){if(matchMedia('(pointer:coarse)').matches&&
 $('rc-env').onclick=()=>mandar('Olvidé mi contraseña de Mis finanzas (usuario '+recu.u+'). Llámame para comparar el número de verificación antes de aprobar.\n\nSolicitud:\n'+$('rc-req').value,'rc-req','rc-m');
 /* --- lado del dueño: revisar y aprobar --- */
 let soli=null;
-$('ap-ver').onclick=async()=>{soli=null;$('ap-2').hidden=$('ap-3').hidden=true;$('ap-c').checked=false;try{const m=$('ap-req').value.match(/MP1\.[\w-]+/);if(!m)throw 0;const x=JSON.parse(td.decode(deUrl(m[0].slice(4))));if(typeof x.n!=='string'||x.n.length>60||x.u!==await userId(x.n)||!x.k||!x.e?.ct)throw 0;
-    if(x.u===sess.id)return txt('ap-m','Para tu propia cuenta usa el código de dueño en la pantalla de entrada.');
-    if(!(S.cfg.inv||[]).some(i=>i.u.trim().toLowerCase()===x.n.trim().toLowerCase()))return txt('ap-m','No invitaste a «'+x.n+'» desde esta cuenta. No se puede aprobar.');
-    soli={...x,req:m[0]};txt('ap-u',x.n);txt('ap-num',await numero(m[0]));$('ap-2').hidden=false;txt('ap-m','')}catch{txt('ap-m','Esa solicitud no es válida. Pega el mensaje completo.')}};
+$('ap-ver').onclick=async()=>{soli=null;$('ap-2').hidden=$('ap-3').hidden=true;$('ap-c').checked=false;try{const m=$('ap-req').value.match(/M([PI])1\.[\w-]+/);if(!m)throw 0;const inv=m[1]==='I',x=JSON.parse(td.decode(deUrl(m[0].slice(4))));if(typeof x.n!=='string'||x.n.length>60||x.u!==await userId(x.n)||(inv?typeof x.to!=='string'||x.to!==x.to.trim()||x.to.length<3||x.to.length>60:typeof x.k!=='string'||!x.e?.ct))throw 0;
+    if(x.u===sess.id)return txt('ap-m',inv?'Tú puedes invitar sin pedir permiso.':'Para tu propia cuenta usa el código de dueño en la pantalla de entrada.');
+    const p=x.a?await leerPase(x.a):null,ok=esCuenta(p,x.u),mia=(S.cfg.inv||[]).some(i=>i.u.trim().toLowerCase()===x.n.trim().toLowerCase());
+    if(!ok&&(inv||!mia))return txt('ap-m','No hay constancia de que «'+x.n+'» tenga una cuenta autorizada. No se puede aprobar.');
+    if(inv){x.t=await userId(x.to);if(x.t===x.u||x.t===sess.id)return txt('ap-m','Esa solicitud invita a alguien que ya tiene cuenta.')}
+    soli={...x,inv,req:m[0]};txt('ap-u',x.n);txt('ap-q',inv?'Pide invitar a «'+x.to+'», y solo a esa persona.':'Pide cambiar su contraseña olvidada.');txt('ap-por',p?.por?'Entró por invitación de '+p.por+'.':mia?'La invitaste tú.':'');txt('ap-num',await numero(m[0]));$('ap-2').hidden=false;txt('ap-m','')}catch{txt('ap-m','Esa solicitud no es válida. Pega el mensaje completo.')}};
 $('ap-ok').onclick=async()=>{if(!soli)return;if(!$('ap-c').checked)return txt('ap-m','Primero confirma por llamada o en persona que el número coincide.');
-  txt('ap-m','Comprobando…');await chain;const q=soli;try{await abrirCon(sess.id,leerCaja(sess.id),$('ap-p').value)}catch{evento('Intento fallido de aprobar una recuperación','para '+q.n);return txt('ap-m','Tu contraseña no es correcta.')}
-  try{const secreto=await abrirPara(S.cfg.llave,q.e,'esc:'+q.u),t=await firmar(S.cfg.llave,{u:q.u,r:'rec',h:await huella(q.req),x:Date.now()+RATO,e:await sellarPara(q.k,secreto,'apr:'+q.u)});
-    $('ap-res').value=t.replace('MF1.','MR1.');$('ap-p').value='';$('ap-2').hidden=true;$('ap-3').hidden=false;evento('Aprobó recuperar una cuenta','de '+q.n);txt('ap-m','Aprobación lista para '+q.n+'. Vence en 24 horas.')}catch(e){console.error(e);txt('ap-m','La solicitud está dañada o no corresponde a esta app.')}};
-$('ap-env').onclick=()=>mandar('Aprobé tu solicitud de Mis finanzas. Pega este código en la pantalla de recuperación y responde tus preguntas:\n\n'+$('ap-res').value,'ap-res','ap-m');
+  txt('ap-m','Comprobando…');await chain;const q=soli;try{await abrirCon(sess.id,leerCaja(sess.id),$('ap-p').value)}catch{evento(q.inv?'Intento fallido de dar permiso para invitar':'Intento fallido de aprobar una recuperación','para '+q.n);return txt('ap-m','Tu contraseña no es correcta.')}
+  try{let t;if(q.inv){t=await firmar(S.cfg.llave,{u:q.t,r:'i',x:Date.now()+7*864e5,por:q.n});cfg({inv:[...(S.cfg.inv||[]).filter(i=>i.u.toLowerCase()!==q.to.toLowerCase()),{u:q.to,f:today(),por:q.n}]});invUI();evento('Autorizó una invitación','de '+q.n+' para '+q.to)}
+    else{const secreto=await abrirPara(S.cfg.llave,q.e,'esc:'+q.u);t=(await firmar(S.cfg.llave,{u:q.u,r:'rec',h:await huella(q.req),x:Date.now()+RATO,e:await sellarPara(q.k,secreto,'apr:'+q.u)})).replace('MF1.','MR1.');evento('Aprobó recuperar una cuenta','de '+q.n)}
+    $('ap-res').value=t;$('ap-res').dataset.inv=q.inv?q.to:'';$('ap-p').value='';$('ap-2').hidden=true;$('ap-3').hidden=false;txt('ap-m',q.inv?'Invitación para '+q.to+' autorizada. Envíala a '+q.n+'. Vence en 7 días.':'Aprobación lista para '+q.n+'. Vence en 24 horas.')}catch(e){console.error(e);txt('ap-m','La solicitud está dañada o no corresponde a esta app.')}};
+const textoInv=(u,c)=>'Te invito a usar Mis finanzas. Ábrela en '+location.origin+location.pathname+', toca «Tengo un código» y usa este usuario: '+u+'\n\nCódigo:\n'+c;
+$('ap-env').onclick=()=>{const u=$('ap-res').dataset.inv,c=$('ap-res').value;mandar(u?'Autoricé tu invitación para '+u+'. Reenvíale esto:\n\n'+textoInv(u,c):'Aprobé tu solicitud de Mis finanzas. Pega este código en la pantalla de recuperación y responde tus preguntas:\n\n'+c,'ap-res','ap-m')};
+/* --- lado del usuario: pedir permiso para una invitación --- */
+async function verPed(u){const req='MI1.'+url64(te.encode(JSON.stringify({n:sess.user,u:sess.id,to:u,a:S.cfg.acc})));$('pi-req').value=req;$('pi-req').dataset.u=u;txt('pi-num',await numero(req));$('pi-r').hidden=false}
+$('pi-pedir').onclick=async()=>{const u=$('pi-u').value.trim();if(u.length<3)return txt('inv-m','El usuario debe tener al menos 3 caracteres.');
+  try{if(await userId(u)===sess.id)return txt('inv-m','Ese es tu propio usuario.');await verPed(u);if(S.cfg.ped!==u){cfg({ped:u});evento('Pidió permiso para invitar','a '+u)}txt('inv-m','')}catch(e){console.error(e);txt('inv-m','No se pudo crear la solicitud.')}};
+$('pi-u').oninput=()=>{$('pi-r').hidden=true};
+$('pi-env').onclick=()=>mandar('Quiero invitar a '+$('pi-req').dataset.u+' a Mis finanzas (soy '+sess.user+'). Llámame para comparar el número de verificación antes de autorizarlo.\n\nSolicitud:\n'+$('pi-req').value,'pi-req','inv-m');
+function permUI(){const d=!!S.cfg.llave;$('inv-f').hidden=!d;$('inv-p').hidden=d;$('pi-r').hidden=true;if(!d){$('pi-u').value=S.cfg.ped||'';if(S.cfg.ped)verPed(S.cfg.ped)}
+  txt('inv-t',d?'La persona elige su contraseña y tendrá sus propios datos; ninguno verá los del otro. Nadie más puede invitar sin tu permiso.':'Cada invitación necesita el permiso del usuario principal y sirve para una sola persona. Tendrá sus propios datos; ninguno verá los del otro.')}
 /* --- preguntas desde Ajustes --- */
 function avisaPreg(){if(!sess.rec)toast('Agrega tus preguntas de seguridad en Ajustes para poder recuperar tu cuenta.')}
 $('pr-ver').onclick=()=>{$('d-cfg').close();edit=null;pintaPreg('pr-preg',sess.rec?.q);$('pr-p').value='';txt('pr-m','');$('d-preg').showModal()};
 $('f-preg').onsubmit=async e=>{e.preventDefault();const pq=leePreg('pr-preg',sess.user);if(typeof pq==='string')return txt('pr-m',pq);txt('pr-m','Guardando…');await chain;
   let raw;try{raw=(await abrirCon(sess.id,leerCaja(sess.id),$('pr-p').value)).raw}catch{evento('Intento fallido de cambiar las preguntas de seguridad');return txt('pr-m','Tu contraseña no es correcta.')}
-  try{const se={...sess,rec:await hacerRec(sess.id,raw,pq)};await guardar(se,S);sess=se;evento('Cambió las preguntas de seguridad');$('d-preg').close();html('pr-preg','');$('pr-p').value='';toast('Preguntas de seguridad guardadas')}catch(x){console.error(x);txt('pr-m','No se pudo guardar.')}};
+  try{const se={...sess,rec:await hacerRec(sess.id,raw,pq,S.cfg.acc)};await guardar(se,S);sess=se;evento('Cambió las preguntas de seguridad');$('d-preg').close();html('pr-preg','');$('pr-p').value='';toast('Preguntas de seguridad guardadas')}catch(x){console.error(x);txt('pr-m','No se pudo guardar.')}};
 function modoCuenta(m){modo=m;if(m==='crear'&&!$('lk-preg').children.length)pintaPreg('lk-preg');const n=m==='crear';txt('lk-h',n?'Activa tu cuenta':'Entra a tu cuenta');txt('lk-go',n?'Crear cuenta':'Entrar');txt('lk-sw',n?'Ya tengo cuenta':'Tengo un código');$('lk-new').hidden=!n;$('lk-lc').hidden=!n;$('lk-cod').value='';$('lk-pass').autocomplete=n?'new-password':'current-password';txt('lk-m','')}
 $('lk-sw').onclick=()=>modoCuenta(modo==='crear'?'entrar':'crear');
 const mala=(p,u)=>p.length<10?'La contraseña debe tener al menos 10 caracteres.':p.toLowerCase().includes(u.toLowerCase())?'La contraseña no debe contener tu usuario.':/^(.)\1+$|^(0123456789|1234567890|contraseña|password)/i.test(p)?'Esa contraseña es muy fácil de adivinar.':'';
@@ -268,7 +282,7 @@ $('f-lock').onsubmit=async e=>{e.preventDefault();const u=$('lk-user').value.tri
     if(modo==='crear'){const no=mala(p,u);if(no)return txt('lk-m',no);if(p!==$('lk-rep').value)return txt('lk-m','Las contraseñas no coinciden.');
       if(leerCaja(id))return txt('lk-m','Ese usuario ya existe en este dispositivo.');
       const pq=leePreg('lk-preg',u);if(typeof pq==='string')return txt('lk-m',pq);
-      txt('lk-m','Creando…');const pase=await canjear($('lk-cod').value,id);if(typeof pase==='string')return txt('lk-m',pase);const raw=azar(32),se={id,user:u,key:await claveDatos(raw),...await envolver(id,p,raw),rec:await hacerRec(id,raw,pq)},reg=(navigator.language||'').split('-')[1],mon={DO:'DOP',MX:'MXN',CO:'COP',ES:'EUR',PE:'PEN',CL:'CLP',AR:'ARS',GT:'GTQ',HN:'HNL',CR:'CRC'}[reg],d=limpio({cfg:{...(mon?{cur:mon}:{}),...pase}});
+      txt('lk-m','Creando…');const pase=await canjear($('lk-cod').value,id);if(typeof pase==='string')return txt('lk-m',pase);const raw=azar(32),se={id,user:u,key:await claveDatos(raw),...await envolver(id,p,raw),rec:await hacerRec(id,raw,pq,pase.acc)},reg=(navigator.language||'').split('-')[1],mon={DO:'DOP',MX:'MXN',CO:'COP',ES:'EUR',PE:'PEN',CL:'CLP',AR:'ARS',GT:'GTQ',HN:'HNL',CR:'CRC'}[reg],d=limpio({cfg:{...(mon?{cur:mon}:{}),...pase}});
       await guardar(se,d);navigator.storage?.persist?.();pintaPreg('lk-preg');entrarCon(se,d);alEntrar('Creó la cuenta')}
     else{txt('lk-m','Entrando…');const box=leerCaja(id);let se,d,viejo;
       try{if(!box)throw 0;const x=await abrirCon(id,box,p);se={...x.se,user:u};d=x.d;viejo=x.viejo}
@@ -310,13 +324,13 @@ function exportarCsv(){evento('Descargó sus movimientos (CSV)');const cell=v=>{
   const rows=[['Fecha','Tipo','Categoría','Monto en '+mon(),'Nota','Moneda original','Monto original'],...vals('movs').sort((x,y)=>x.date.localeCompare(y.date)).map(x=>[x.date,x.t==='in'?'Ingreso':'Gasto',x.t==='in'?'':cname(x.cat),x.amt,x.note,x.mo||mon(),x.ao??x.amt])];
   return entregar('movimientos.csv','\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv')}
 $('csv').onclick=exportarCsv;
-$('inv-go').onclick=async()=>{const u=$('inv-u').value.trim();if(u.length<3)return txt('inv-m','El usuario debe tener al menos 3 caracteres.');
+$('inv-go').onclick=async()=>{const u=$('inv-u').value.trim();if(u.length<3)return txt('inv-m','El usuario debe tener al menos 3 caracteres.');if(!S.cfg.llave)return;
   try{const id=await userId(u);if(id===sess.id)return txt('inv-m','Ese es tu propio usuario.');$('inv-c').value=await firmar(S.cfg.llave,{u:id,r:'i',x:Date.now()+7*864e5});$('inv-r').hidden=false;$('inv-r').dataset.u=u;
     cfg({inv:[...(S.cfg.inv||[]).filter(i=>i.u!==u),{u,f:today()}]});invUI();txt('inv-m','Invitación lista para '+u+'. Vence en 7 días.')}catch(e){console.error(e);txt('inv-m','No se pudo crear la invitación.')}};
-$('inv-env').onclick=async()=>{const t='Te invito a usar Mis finanzas. Ábrela en '+location.origin+location.pathname+', toca «Tengo un código» y usa este usuario: '+$('inv-r').dataset.u+'\n\nCódigo:\n'+$('inv-c').value;
+$('inv-env').onclick=async()=>{const t=textoInv($('inv-r').dataset.u,$('inv-c').value);
   if(matchMedia('(pointer:coarse)').matches&&navigator.share){try{await navigator.share({text:t});return}catch(e){if(e.name==='AbortError')return}}
   try{await navigator.clipboard.writeText(t);txt('inv-m','Mensaje copiado. Pégalo donde quieras enviarlo.')}catch{$('inv-c').select();txt('inv-m','Copia el código seleccionado.')}};
-function invUI(){const l=S.cfg.inv||[];txt('inv-l',l.length?'Invitaste a: '+l.map(i=>i.u+' ('+(+i.f.slice(8))+' '+mname(i.f.slice(0,7),1)+')').join(', ')+'.':'')}
+function invUI(){const l=S.cfg.inv||[];txt('inv-l',l.length?'Invitaste a: '+l.map(i=>i.u+' ('+(+i.f.slice(8))+' '+mname(i.f.slice(0,7),1)+(i.por?', pedida por '+i.por:'')+')').join(', ')+'.':'')}
 let bitN=100;
 function bitUI(){const g=$('bit-g').value,b=$('bit-q').value.trim().toLowerCase(),l=(S.log||[]).filter(x=>(!g||x.g===g)&&(!b||(x.a+' '+x.d).toLowerCase().includes(b))).sort((x,y)=>y.t-x.t);
   html('bit-l',l.slice(0,bitN).map(x=>'<li class="li"><div class="t"><b>'+esc(x.a)+'</b>'+(x.d?'<p class="sm">'+esc(x.d)+'</p>':'')+'<p class="mute sm">'+esc(new Date(x.t).toLocaleString('es',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'}))+'</p></div></li>').join('')||'<li class="mute">'+(g||b?'No hay actividad con estos filtros.':'Aún no hay actividad registrada.')+'</li>');
@@ -324,7 +338,7 @@ function bitUI(){const g=$('bit-g').value,b=$('bit-q').value.trim().toLowerCase(
 $('bit-g').onchange=$('bit-q').oninput=()=>{bitN=100;bitUI()};$('bit-mas').onclick=()=>{bitN+=100;bitUI()};
 $('f-bit').onsubmit=e=>e.preventDefault();
 $('bit-ver').onclick=()=>{$('d-cfg').close();edit=null;bitN=100;$('bit-g').value=$('bit-q').value='';bitUI();$('d-bit').showModal()};
-function ctaUI(){$('co-p').value=$('co-file').value='';txt('co-m','');cargaUI();$('recf').hidden=demo||!S.cfg.llave;$('ap-2').hidden=$('ap-3').hidden=true;$('ap-req').value=$('ap-p').value='';txt('ap-m','');soli=null;txt('pr-est',sess?.rec?'Configuradas.':'Sin configurar: si olvidas la contraseña no podrás recuperar la cuenta.');$('invf').hidden=demo||!S.cfg.llave;$('inv-r').hidden=true;$('inv-u').value=$('inv-c').value='';txt('inv-m','');invUI();$('ctaf').hidden=demo;txt('cta-m','')}
+function ctaUI(){$('co-p').value=$('co-file').value='';txt('co-m','');cargaUI();$('recf').hidden=demo||!S.cfg.llave;$('ap-2').hidden=$('ap-3').hidden=true;$('ap-req').value=$('ap-p').value='';txt('ap-m','');soli=null;txt('pr-est',sess?.rec?'Configuradas.':'Sin configurar: si olvidas la contraseña no podrás recuperar la cuenta.');$('invf').hidden=demo;if(!demo)permUI();$('inv-r').hidden=true;$('inv-u').value=$('inv-c').value='';txt('inv-m','');invUI();$('ctaf').hidden=demo;txt('cta-m','')}
 function render(){
   if(gate())return;
   if(!sel)sel=cur();
