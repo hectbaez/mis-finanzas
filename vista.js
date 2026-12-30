@@ -1,0 +1,1 @@
+{const q=matchMedia('(max-width:760px)'),set=()=>{let v='auto';try{v=localStorage.getItem('vista')||v}catch{}const c=document.body.classList;c.toggle('m',v==='movil'||q.matches);c.toggle('f',v==='movil')};window.vista=v=>{try{localStorage.setItem('vista',v)}catch{}set();if(v!=='auto')document.body.classList.add('m','f')};q.onchange=set;set()}

@@ -1,0 +1,34 @@
+# Mis finanzas
+
+App web instalable para llevar ingresos, gastos, tarjetas y préstamos. Sugiere qué gastos bajar y cuánto pagar a cada deuda. No tiene dependencias ni paso de compilación.
+
+## Dónde están los datos
+
+En esta versión de prueba no hay servidor. Los datos se guardan en el navegador de cada dispositivo, cifrados con AES-GCM y una clave derivada de la contraseña (PBKDF2, 600 000 iteraciones). La contraseña no se guarda y no se puede recuperar. Este repositorio no contiene datos de nadie: **no subas aquí copias ni archivos exportados**.
+
+## Activar Gmail y Outlook
+
+Los identificadores van en `config.js`. Son públicos por diseño, no son secretos. Dirección de retorno en ambos casos, exacta y con la barra final:
+
+    https://hectbaez.github.io/mis-finanzas/
+
+**Gmail** (console.cloud.google.com)
+1. Crea un proyecto y habilita *Gmail API*.
+2. Configura la pantalla de consentimiento como *Externa*, en modo de prueba, y agrega tu correo como usuario de prueba.
+3. Crea credenciales: *ID de cliente de OAuth*, tipo *Aplicación web*. Agrega la dirección de retorno en *URI de redireccionamiento autorizados*.
+4. Copia el ID de cliente en `googleClientId`.
+
+**Outlook** (entra.microsoft.com, *Registros de aplicaciones*)
+1. Nuevo registro que admita cuentas de cualquier organización y cuentas personales.
+2. Plataforma *Aplicación de página única (SPA)* con la dirección de retorno.
+3. Permiso delegado de Microsoft Graph: `Mail.Read`.
+4. Copia el ID de aplicación en `microsoftClientId`.
+
+Ambos permisos son de solo lectura. El token se usa para una búsqueda y no se guarda.
+
+## Archivos
+
+- `app.js`: pantallas, cálculos y cuenta
+- `correo.js`: Gmail y Microsoft Graph
+- `lector.js`: reconoce movimientos en los avisos, dentro del dispositivo
+- `sw.js`: permite abrir la app sin conexión
