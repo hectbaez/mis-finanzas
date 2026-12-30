@@ -8,7 +8,7 @@ En esta versión de prueba no hay servidor. Los datos se guardan en el navegador
 
 ## Quién puede tener cuenta
 
-No hay registro abierto. Cada cuenta necesita un pase firmado para su usuario, que se comprueba en cada entrada. El código de dueño activa la cuenta principal, y solo desde ella se crean invitaciones (Ajustes, *Dar acceso a otra persona*). El código no está en este repositorio.
+No hay registro abierto. Cada cuenta necesita un pase firmado para su usuario, que se comprueba en cada entrada. El código de dueño activa la cuenta principal, y solo desde ella se crean invitaciones (Ajustes, *Dar acceso a otra persona*). El código no está en este repositorio. Sin cuenta solo se puede abrir el ejemplo, con datos ficticios que no se guardan.
 
 Mientras no haya servidor, esta comprobación ocurre en el navegador: alguien con conocimientos técnicos podría copiar este código público y usar su propia versión vacía. No le daría acceso a los datos de nadie.
 

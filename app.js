@@ -162,6 +162,7 @@ $('f-lock').onsubmit=async e=>{e.preventDefault();const u=$('lk-user').value.tri
       entrarCon(se,d)}
   }catch(x){console.error(x);txt('lk-m','No se pudo guardar en este dispositivo. Si usas navegación privada, sal de ella.')}
   finally{$('lk-go').disabled=false}};
+$('lk-demo').onclick=()=>startDemo();
 /* bloquear = recargar: borra de la memoria la clave y los datos */
 function lockNow(){if(sess)chain.finally(()=>location.reload())}
 function gate(){locked=!demo&&!sess;document.body.classList.toggle('lk',locked||(!!sess&&document.hidden));return locked}
