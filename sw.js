@@ -1,5 +1,5 @@
 /* Guarda solo los archivos de la app para abrir sin conexión. Nunca datos ni correos. */
-const C='mf-9',F=['./','index.html','style.css','vista.js','config.js','lector.js','excel.js','correo.js','app.js','manifest.webmanifest','icons/192.png'];
+const C='mf-10',F=['./','index.html','style.css','vista.js','config.js','lector.js','excel.js','correo.js','app.js','manifest.webmanifest','icons/192.png'];
 addEventListener('install',e=>{skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(F)))});
 addEventListener('activate',e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith('mf-')&&k!==C)await caches.delete(k);await clients.claim()})()));
 addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin||u.search)return;
