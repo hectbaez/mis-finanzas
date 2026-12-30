@@ -44,7 +44,7 @@
 </div>
 <div id="v-movimientos" hidden>
   <section><div class="wrap"><div class="row sp"><h2>Cada mes se repiten</h2><div class="row"><button data-act="fijo-in">Ingreso fijo</button><button data-act="fijo-out">Gasto fijo</button></div></div><p class="mute">Regístralos con un toque cuando ocurran.</p><ul id="fijos"></ul></div></section>
-  <section><div class="wrap"><div class="row sp"><h2>Movimientos</h2><div class="row"><button class="p" data-act="bank">Traer del banco</button><button data-act="mov">Anotar</button></div></div>
+  <section><div class="wrap"><div class="row sp"><h2>Movimientos</h2><div class="row"><button class="p" data-act="bank">Traer del banco</button><button data-act="xl" id="mov-xl">Cargar Excel</button><button data-act="mov">Anotar</button></div></div>
   <div class="row" style="margin-block:10px"><label style="flex:2 1 200px">Buscar<input id="q" type="search"></label><label style="flex:1 1 150px">Mes<select id="mes2"></select></label><label style="flex:1 1 150px">Categoría<select id="fcat"></select></label></div>
   <p id="mtot" class="mute"></p><ul id="movs"></ul></div></section>
 </div>
@@ -105,6 +105,7 @@
 <div class="row"><button class="p" id="bk-ok" hidden>Agregar los marcados</button><button type="button" id="bk-back" hidden>Volver</button><button type="button" data-close>Cerrar</button></div></form></dialog>
 <dialog id="d-xl"><form id="f-xl"><h2>Cargar desde Excel</h2><p class="mute sm" style="margin:0">Se hace una sola vez, para empezar con tu historial. El archivo necesita una columna de fecha y otra de monto. Se lee en tu dispositivo y no se envía a nadie.</p>
 <label>Archivo de Excel (.xlsx) o CSV<input id="xl-file" type="file" accept=".xlsx,.csv,.txt,.tsv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label>
+<details id="xl-ay"><summary>¿Cómo debe ser el archivo?</summary><div class="g" style="margin-top:12px"><p class="sm" style="margin:0">No necesita un formato fijo. Pon los títulos en una fila y un movimiento en cada fila de abajo. El orden de las columnas no importa y puedes corregirlas después de elegir el archivo.</p><p class="sm" style="margin:0"><b>Obligatorias:</b> Fecha y Monto (o Ingresos y Gastos en dos columnas).<br><b>Opcionales:</b> Descripción, Tipo (Ingreso o Gasto), Categoría y Moneda.</p><div class="row"><button type="button" id="xl-pla">Descargar plantilla</button></div></div></details>
 <div id="xl-2" class="g" hidden><label id="xl-lh">Hoja<select id="xl-hoja"></select></label><label id="xl-lm">Moneda de los montos<select id="xl-mon"></select></label>
 <details id="xl-dc"><summary>Columnas del archivo</summary><div id="xl-cols" class="two" style="margin-top:12px"></div></details>
 <div id="xl-3" class="g"><label id="xl-lo">Las fechas están como<select id="xl-ord"><option value="dmy">Día/mes/año</option><option value="mdy">Mes/día/año</option></select></label><label id="xl-ld">Los montos son<select id="xl-def"><option value="out">Gastos</option><option value="in">Ingresos</option></select></label>

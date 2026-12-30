@@ -335,7 +335,7 @@ function render(){
   const nat=(d,v)=>fmt(v/d.t,undefined,dcur(d)),eq=(d,v)=>dcur(d)===mon()?'':'<br><small class="mute">≈ '+fmt(v,0)+'</small>',sinT=[...new Set(vals('debts').filter(d=>!tc(d.cur)).map(dcur))];
   const fj=vals('fijos').sort((x,y)=>x.day-y.day),done=new Set(inM(cur()).map(x=>x.fijo)),fp=fj.filter(f=>!done.has(f.id));
   const empty=!vals('movs').length&&!fj.length&&!vals('debts').length;
-  $('ini-xl').hidden=demo||!!S.cfg.carga;
+  $('ini-xl').hidden=$('mov-xl').hidden=!!S.cfg.carga;
   $('inicio').hidden=!(ready&&(empty||(!demo&&(!b.inc||!vals('debts').length)&&vals('movs').length<5)));
 
   // resumen
@@ -536,8 +536,10 @@ $('bank-from').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('bank-days
 let xl=null;const XC=[['fecha','Fecha'],['desc','Descripción'],['monto','Monto'],['ingreso','Ingresos (si van aparte)'],['gasto','Gastos (si van aparte)'],['tipo','Tipo: ingreso o gasto'],['cat','Categoría'],['mon','Moneda']];
 const opc=(l,v)=>l.map(([a,b])=>`<option value="${esc(a)}"${String(a)===String(v)?' selected':''}>${esc(b)}</option>`).join('');
 function cargaUI(){const c=S.cfg.carga;$('carga').hidden=demo;$('xl-abrir').hidden=!!c;$('xl-des').hidden=!c;txt('carga-t',c?'Cargaste '+c.n+(c.n===1?' movimiento':' movimientos')+' desde «'+c.a+'». Si algo salió mal, deshaz la carga y vuelve a intentarlo.':'Si ya llevas tus registros en Excel, súbelos una sola vez para empezar con tu historial.')}
-function abrirCarga(){if(demo)return toast('Sal del ejemplo para cargar tus datos');if(S.cfg.carga)return toast('Ya hiciste la carga inicial. Puedes deshacerla en Ajustes.');$('d-cfg').close();edit=null;xl=null;$('xl-file').value='';$('xl-2').hidden=true;txt('xl-m','');$('d-xl').showModal()}
+function abrirCarga(){if(demo)return toast('Estás en el ejemplo. Sal de él y entra a tu cuenta para cargar tu Excel.');if(S.cfg.carga)return toast('Ya hiciste la carga inicial. Puedes deshacerla en Ajustes.');$('d-cfg').close();edit=null;xl=null;$('xl-file').value='';$('xl-2').hidden=true;txt('xl-m','');$('d-xl').showModal()}
 $('xl-abrir').onclick=abrirCarga;
+/* sin acentos y con «sep=» para que Excel la abra en columnas en cualquier idioma */
+$('xl-pla').onclick=()=>{const m=today().slice(0,7);entregar('plantilla-mis-finanzas.csv',['sep=,','Fecha,Descripcion,Tipo,Categoria,Monto,Moneda',m+'-01,Ejemplo: sueldo (borra esta fila),Ingreso,Sueldo,1000,'+mon(),m+'-01,Ejemplo: compra (borra esta fila),Gasto,Supermercado,50,'+mon()].join('\r\n')+'\r\n','text/csv')};
 $('xl-file').onchange=async e=>{const f=e.target.files[0];xl=null;$('xl-2').hidden=true;if(!f)return;txt('xl-m','Leyendo…');
   try{const hojas=await Excel.leer(f);xl={hojas,a:f.name.slice(0,80),cats:new Map()};const k=Excel.cabeza(hojas[0]),ig=hojas.filter(h=>Excel.cabeza(h)===k);
     html('xl-hoja',opc([...(ig.length>1?[['*','Todas las que tienen las mismas columnas ('+ig.length+')']]:[]),...hojas.map((h,i)=>[i,h.nombre])],ig.length>1?'*':0));$('xl-lh').hidden=hojas.length<2;html('xl-mon',monOpts(conTasa()));$('xl-lm').hidden=conTasa().length<2;xl.ig=ig;txt('xl-m','');elegirHoja();$('xl-2').hidden=false}
