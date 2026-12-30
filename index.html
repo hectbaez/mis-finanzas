@@ -45,7 +45,7 @@
 </div>
 <div id="v-deudas" hidden>
   <div class="hero"><div class="wrap g2"><div><p id="dlab" style="font-weight:600;font-size:18px;margin:0"></p><div class="big" id="dnum"></div></div><p id="dsub" style="font-size:18px"></p></div></div>
-  <section><div class="wrap"><div class="row sp"><h2>Cuánto pagar este mes</h2><button class="p" data-act="deuda">Agregar deuda</button></div><p id="dwhy"></p><ul id="pay"></ul></div></section>
+  <section><div class="wrap"><div class="row sp"><h2>Cuánto pagar este mes</h2><button class="p" data-act="deuda">Agregar deuda</button></div><p id="dmon" class="mute" hidden></p><p id="dwhy"></p><ul id="pay"></ul></div></section>
   <section id="plan"><div class="wrap"><h2>Tu plan</h2>
     <fieldset class="seg"><legend hidden>Estrategia</legend>
     <label><input type="radio" name="st" id="st-a" value="a"><span><b>Primero la tasa más alta</b><br><span class="mute sm">Avalancha: pagas menos intereses en total.</span></span></label>
@@ -61,7 +61,7 @@
 
 <dialog id="d-mov"><form id="f-mov"><h2 id="mov-h">Anotar</h2>
 <label>Tipo<select id="mov-t"><option value="out">Gasto</option><option value="in">Ingreso</option></select></label>
-<div class="two"><label>Monto<input id="mov-amt" type="number" min="0.01" step="any" inputmode="decimal" required></label><label>Fecha<input id="mov-date" type="date" required></label></div>
+<div class="two"><label>Monto<input id="mov-amt" type="number" min="0.01" step="any" inputmode="decimal" required></label><label>Moneda<select id="mov-cur"></select></label><label>Fecha<input id="mov-date" type="date" required></label></div>
 <label id="mov-lc">Categoría<select id="mov-cat"></select></label>
 <label id="mov-lk">Pagado con<select id="mov-card"></select></label>
 <label>Nota (opcional)<input id="mov-note" maxlength="80"></label>
@@ -73,15 +73,13 @@
 <div class="row"><button class="p">Guardar</button><button type="button" data-close>Cancelar</button></div></form></dialog>
 <dialog id="d-deuda"><form id="f-deuda"><h2 id="deuda-h">Deuda</h2>
 <div class="two"><label>Tipo<select id="deuda-type"><option value="card">Tarjeta de crédito</option><option value="loan">Préstamo</option></select></label><label>Nombre<input id="deuda-name" maxlength="60" placeholder="Banco o apodo" required></label></div>
-<label>Saldo que debes hoy<input id="deuda-bal" type="number" min="0" step="any" inputmode="decimal" required></label>
-<div class="two"><label>Tasa de interés (%)<input id="deuda-rate" type="number" min="0" max="999" step="any" inputmode="decimal" required></label><label>La tasa es<select id="deuda-per"><option value="1">Anual</option><option value="12">Mensual</option></select></label></div>
-<div class="two"><label>Pago mínimo o cuota<input id="deuda-min" type="number" min="0.01" step="any" inputmode="decimal" required></label><label>Día límite de pago<input id="deuda-day" type="number" min="1" max="31" step="1" required></label></div>
-<label>Últimos 4 dígitos (opcional, para reconocerla en los avisos)<input id="deuda-l4" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"></label>
-<label id="deuda-ll">Límite de crédito (opcional)<input id="deuda-limit" type="number" min="0" step="any" inputmode="decimal"></label>
+<label>Día límite de pago<input id="deuda-day" type="number" min="1" max="31" step="1" required></label>
+<div id="saldos" style="display:grid;gap:14px"></div><button type="button" id="saldo-mas">Agregar saldo en otra moneda</button>
+<label id="deuda-l4l">Últimos 4 dígitos (opcional, para reconocerla en los avisos)<input id="deuda-l4" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"></label>
 <p class="mute sm" style="margin:0">Nunca escribas el número completo de la tarjeta ni contraseñas.</p>
 <div class="row"><button class="p">Guardar</button><button type="button" data-close>Cancelar</button></div></form></dialog>
 <dialog id="d-pago"><form id="f-pago"><h2 id="pago-h">Registrar pago</h2><p class="mute" style="margin:0">Esto solo lo anota. El pago hazlo tú en tu banco.</p>
-<div class="two"><label>Monto pagado<input id="pago-amt" type="number" min="0.01" step="any" inputmode="decimal" required></label><label>Fecha<input id="pago-date" type="date" required></label></div>
+<div class="two"><label>Monto pagado<input id="pago-amt" type="number" min="0.01" step="any" inputmode="decimal" required></label><label>Moneda<select id="pago-cur"></select></label><label>Fecha<input id="pago-date" type="date" required></label></div>
 <div class="row"><button class="p">Guardar</button><button type="button" data-close>Cancelar</button></div></form></dialog>
 <dialog id="d-bank"><form id="f-bank"><h2>Traer del banco</h2>
 <div id="bk1" style="display:grid;gap:14px"><p class="mute" style="margin:0">Los avisos se leen en tu dispositivo, no se envían a nadie. Nada se anota hasta que revises la lista.</p>
@@ -95,7 +93,8 @@
 <label class="ck" id="bk-nbl"><input type="checkbox" id="bank-nb" checked><span>El saldo de mis tarjetas ya incluye estos movimientos</span></label></div>
 <p id="bk-s" role="status" style="margin:0;font-weight:600"></p>
 <div class="row"><button class="p" id="bk-ok" hidden>Agregar los marcados</button><button type="button" id="bk-back" hidden>Volver</button><button type="button" data-close>Cerrar</button></div></form></dialog>
-<dialog id="d-cfg"><form id="f-cfg"><h2>Ajustes</h2><label>Moneda<select id="cfg-cur"></select></label><p class="mute sm" style="margin:0">Solo cambia el símbolo; no convierte montos.</p>
+<dialog id="d-cfg"><form id="f-cfg"><h2>Ajustes</h2><label>Moneda principal<select id="cfg-cur"></select></label><p class="mute sm" style="margin:0">Si la cambias y su tasa está escrita abajo, se convierte todo lo anotado. Sin tasa, solo cambia el símbolo.</p>
+<fieldset class="pin"><legend>Tasas de cambio</legend><p class="mute sm" style="margin:0">Usa la tasa de tu banco y actualízala cuando cambie.</p><div id="tasas" class="two"></div><div class="two"><label>Agregar moneda<select id="tc-mas"></select></label><label>Cuánto vale 1<input id="tc-val" type="number" min="0" step="any" inputmode="decimal"></label></div></fieldset>
 <label>Vista en este dispositivo<select id="cfg-vista"><option value="auto">Automática, según la pantalla</option><option value="movil">Móvil siempre</option></select></label>
 <div class="row"><button class="p">Guardar</button><button type="button" data-close>Cancelar</button></div><fieldset class="pin" id="ctaf"><legend>Tu cuenta</legend><p class="sm" style="margin:0">Usuario: <b id="cta-u"></b>. Se bloquea tras 10 minutos sin uso o 5 fuera de la app.</p>
 <div class="row"><button type="button" id="cta-lock">Cerrar sesión</button><button type="button" id="cta-copia">Descargar copia cifrada</button></div>

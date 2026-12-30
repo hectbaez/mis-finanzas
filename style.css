@@ -90,3 +90,5 @@ fieldset.pin{border:1.5px solid var(--line);border-radius:16px;padding:12px 16px
 @media(max-width:380px){.m .two{grid-template-columns:minmax(0,1fr)}}
 section>.g2{align-items:start}.m .kp{grid-template-columns:repeat(2,minmax(0,1fr))}.m .kp>div{padding:12px}.m .kp .big{font-size:20px}
 #lock{overflow:auto}#lock label{text-align:start}#lock input{font-size:16px;letter-spacing:0;text-align:start}#lock .t2{background:#ffffff24;color:#fff}#lock .lnk{background:none;color:#fff;text-decoration:underline;font-weight:600}#lk-new{display:grid;gap:14px}#lock input[type=file]{position:absolute;opacity:0;width:1px;height:1px}#lock .file{min-height:44px;text-decoration:underline;font-weight:600;text-align:center;cursor:pointer;padding:10px}
+
+.mal{margin:0;font-weight:700}
