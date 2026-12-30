@@ -12,6 +12,10 @@ No hay registro abierto. Cada cuenta necesita un pase firmado para su usuario, q
 
 Mientras no haya servidor, esta comprobación ocurre en el navegador: alguien con conocimientos técnicos podría copiar este código público y usar su propia versión vacía. No le daría acceso a los datos de nadie.
 
+## Cuentas y bitácora
+
+Cada cuenta es un bloque cifrado aparte, con su propia clave. Dentro va su bitácora: accesos, cambios de movimientos, deudas, fijos y ajustes. El dueño no puede ver la de sus invitados. Los intentos fallidos se guardan fuera del cifrado (solo la hora) hasta la siguiente entrada correcta.
+
 ## Activar Gmail y Outlook
 
 Los identificadores van en `config.js`. Son públicos por diseño, no son secretos. Dirección de retorno en ambos casos, exacta y con la barra final:

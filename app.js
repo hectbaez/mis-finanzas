@@ -92,14 +92,40 @@ function plan(b,adv){
 let chain=Promise.resolve(),sucio=false;const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 function put(k,id,o){
   if(!ready){toast('Espera a que carguen tus datos');return false}
+  if(!callar)apunta(k,k==='cfg'?S.cfg:S[k][id],o,id);
   if(k==='cfg')S.cfg=o;else if(o)S[k][id]=o;else delete S[k][id];
+  return persiste()}
+function persiste(){
   later();
   if(!demo&&!sucio){sucio=true;const d=S;chain=chain.then(()=>{sucio=false;return guardar(sess,d)}).catch(e=>{console.error(e);toast('No se pudo guardar en este dispositivo. Descarga una copia desde Ajustes.')})}
   return true}
+/* ---- bitácora ----
+   Vive dentro de los datos cifrados de cada cuenta: solo se lee entrando con su contraseña. */
+let callar=0;const LOGMAX=2000,enSilencio=fn=>{callar++;try{return fn()}finally{callar--}};
+function anota(g,a,d=''){(S.log||=[]).push({t:Date.now(),g,a,d:String(d).slice(0,240)});if(S.log.length>LOGMAX)S.log=S.log.slice(-LOGMAX)}
+const evento=(a,d)=>{if(demo||!sess)return;anota('acceso',a,d);persiste()};
+const PINTA={
+  movs:(x,id)=>[x.cat==='deuda'?'Pago a '+(S.debts[x.debt]?nom({...S.debts[x.debt],id:x.debt}):'deuda'):x.note||(x.t==='in'?'Ingreso':cname(x.cat)),(x.t==='in'?'+':'−')+fmt(x.ao??x.amt,undefined,x.mo||mon()),x.t==='in'?'ingreso':x.cat==='deuda'?'':cname(x.cat),+x.date.slice(8)+' '+mname(x.date.slice(0,7),1),x.card&&S.debts[x.card]?'con '+S.debts[x.card].name:''],
+  debts:x=>[x.name,'saldo '+fmt(x.bal,undefined,dcur(x)),(+(+x.rate).toFixed(2))+'% anual','mínimo '+fmt(x.min,undefined,dcur(x)),'día '+x.day,x.limit?'límite '+fmt(x.limit,undefined,dcur(x)):''],
+  fijos:x=>[x.name,fmt(x.amt),x.t==='in'?'ingreso':cname(x.cat),'día '+x.day]};
+const QUE={movs:'movimiento',debts:'deuda',fijos:'fijo'};
+function apunta(k,a,b){
+  if(k!=='cfg'){if(!a&&!b)return;const p=PINTA[k],x=a&&p(a),y=b&&p(b);
+    if(x&&y){const c=x.map((v,i)=>v===y[i]?'':(v||'nada')+' → '+(y[i]||'nada')).filter(Boolean);if(c.length)anota(k,'Editó '+QUE[k],(x[0]===y[0]?y[0]+': ':'')+c.join(', '))}
+    else anota(k,(b?'Agregó ':'Borró ')+QUE[k],(y||x).filter(Boolean).join(', '));return}
+  a||={};const cam=(n,t)=>JSON.stringify(a[n]??null)!==JSON.stringify(b[n]??null)&&anota('cfg',...t());
+  cam('cur',()=>['Cambió la moneda principal',(a.cur||'USD')+' → '+(b.cur||'USD')]);
+  if((a.cur||'USD')===(b.cur||'USD'))cam('tc',()=>['Cambió las tasas de cambio',Object.entries(b.tc||{}).map(([c,v])=>'1 '+c+' = '+(+(+v).toPrecision(6))+' '+(b.cur||'USD')).join(', ')||'ninguna']),
+    cam('bud',()=>['Cambió los topes de gasto',CATS.filter(([c])=>(a.bud?.[c]||0)!==(b.bud?.[c]||0)).map(([c,n])=>n+': '+(b.bud?.[c]>0?fmt(b.bud[c]):'sin tope')).join(', ')]),
+    cam('extra',()=>['Cambió el pago extra a deudas',b.extra==null?'automático':fmt(b.extra)]);
+  cam('st',()=>['Cambió la estrategia de pago',b.st==='b'?'primero el saldo más chico':'primero la tasa más alta']);
+  cam('cuts',()=>[b.cuts?'Incluyó los recortes en el plan':'Quitó los recortes del plan']);
+  cam('bank',()=>['Cambió los remitentes del banco',b.bank||'ninguno']);
+  cam('inv',()=>['Creó una invitación','para '+(b.inv||[]).at(-1)?.u])}
 const cfg=o=>put('cfg','cfg',{...S.cfg,...o});
 let pend=0;const later=()=>{if(!pend){pend=1;queueMicrotask(()=>{pend=0;render()})}};
 // Compras con tarjeta suben su saldo; pagos lo bajan.
-const eff=(m,s)=>{if(m?.nb)return;const id=m?.cat==='deuda'?m.debt:m?.card,d=id&&S.debts[id];if(!d)return;const v=m.cat==='deuda'?-(m.app??m.amt):m.ad??m.amt;put('debts',id,{...d,bal:Math.max(0,Math.round((d.bal+v*s)*100)/100)})};
+const eff=(m,s)=>{if(m?.nb)return;const id=m?.cat==='deuda'?m.debt:m?.card,d=id&&S.debts[id];if(!d)return;const v=m.cat==='deuda'?-(m.app??m.amt):m.ad??m.amt;enSilencio(()=>put('debts',id,{...d,bal:Math.max(0,Math.round((d.bal+v*s)*100)/100)}))};
 function setMov(id,o){if(!ready)return put();const old=S.movs[id];if(old)eff(old,-1);if(o)eff(o,1);put('movs',id,o)}
 let tid,undo;function toast(t,u){$('tt').textContent=t;undo=u;$('tu').hidden=!u;$('toast').hidden=false;clearTimeout(tid);tid=setTimeout(()=>$('toast').hidden=true,u?8000:5000)}
 $('tu').onclick=()=>{$('toast').hidden=true;undo?.()};
@@ -125,7 +151,7 @@ const abrir=async(id,key,box)=>JSON.parse(td.decode(await crypto.subtle.decrypt(
 const leerCaja=id=>{try{return JSON.parse(localStorage.getItem(PRE+id))}catch{return null}};
 const cuentas=()=>Object.keys(localStorage).filter(k=>k.startsWith(PRE));
 async function guardar(se,data){localStorage.setItem(PRE+se.id,await cerrar(se,data))}
-const limpio=d=>({movs:d?.movs||{},debts:d?.debts||{},fijos:d?.fijos||{},cfg:d?.cfg||{}});
+const limpio=d=>({movs:d?.movs||{},debts:d?.debts||{},fijos:d?.fijos||{},cfg:d?.cfg||{},log:Array.isArray(d?.log)?d.log:[]});
 function entrarCon(se,data){sess=se;S=limpio(data);ready=true;sel=cur();seenAt=Date.now();for(const i of['lk-pass','lk-rep','lk-cod'])$(i).value='';txt('cta-u',se.user);say('');render()}
 /* ---- autorización ----
    Toda cuenta necesita un pase firmado para su usuario. Solo el código de dueño abre la llave que firma.
@@ -143,6 +169,11 @@ async function canjear(t,id){t=t.trim();if(!t)return'Escribe el código que te d
   try{const k=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',te.encode('mf-dueno:'+t.toUpperCase().replace(/[^A-Z2-7]/g,''))),'AES-GCM',false,['decrypt']),
     llave=b64(await crypto.subtle.decrypt({name:'AES-GCM',iv:ub64(ACC.iv)},k,ub64(ACC.llave)));return{llave,acc:await firmar(llave,{u:id,r:'d'})}}
   catch{return'Ese código no es válido.'}}
+/* intentos hechos con la cuenta cerrada: solo la hora; pasan a su bitácora cifrada al entrar */
+const FALLO='mf.f.',pendientes=id=>{try{const l=JSON.parse(localStorage.getItem(FALLO+id));return Array.isArray(l)?l:[]}catch{return[]}};
+const apuntaFuera=(id,k)=>{try{localStorage.setItem(FALLO+id,JSON.stringify([...pendientes(id),{t:Date.now(),k}].slice(-50)))}catch{}};
+function alEntrar(a){for(const x of pendientes(sess.id))S.log.push({t:+x.t||Date.now(),g:'acceso',a:x.k==='r'?'Se restauró una copia':'Intento fallido de entrar',d:x.k==='r'?'':'contraseña incorrecta'});
+  localStorage.removeItem(FALLO+sess.id);evento(a)}
 function modoCuenta(m){modo=m;const n=m==='crear';txt('lk-h',n?'Activa tu cuenta':'Entra a tu cuenta');txt('lk-go',n?'Crear cuenta':'Entrar');txt('lk-sw',n?'Ya tengo cuenta':'Tengo un código');$('lk-new').hidden=!n;$('lk-lc').hidden=!n;$('lk-cod').value='';$('lk-pass').autocomplete=n?'new-password':'current-password';txt('lk-m','')}
 $('lk-sw').onclick=()=>modoCuenta(modo==='crear'?'entrar':'crear');
 const mala=(p,u)=>p.length<10?'La contraseña debe tener al menos 10 caracteres.':p.toLowerCase().includes(u.toLowerCase())?'La contraseña no debe contener tu usuario.':/^(.)\1+$|^(0123456789|1234567890|contraseña|password)/i.test(p)?'Esa contraseña es muy fácil de adivinar.':'';
@@ -153,39 +184,41 @@ $('f-lock').onsubmit=async e=>{e.preventDefault();const u=$('lk-user').value.tri
     if(modo==='crear'){const no=mala(p,u);if(no)return txt('lk-m',no);if(p!==$('lk-rep').value)return txt('lk-m','Las contraseñas no coinciden.');
       if(leerCaja(id))return txt('lk-m','Ese usuario ya existe en este dispositivo.');
       txt('lk-m','Creando…');const pase=await canjear($('lk-cod').value,id);if(typeof pase==='string')return txt('lk-m',pase);const salt=crypto.getRandomValues(new Uint8Array(16)),se={id,user:u,salt,iter:ITER,key:await derive(p,salt,ITER)},reg=(navigator.language||'').split('-')[1],mon={DO:'DOP',MX:'MXN',CO:'COP',ES:'EUR',PE:'PEN',CL:'CLP',AR:'ARS',GT:'GTQ',HN:'HNL',CR:'CRC'}[reg],d=limpio({cfg:{...(mon?{cur:mon}:{}),...pase}});
-      await guardar(se,d);navigator.storage?.persist?.();entrarCon(se,d)}
+      await guardar(se,d);navigator.storage?.persist?.();entrarCon(se,d);alEntrar('Creó la cuenta')}
     else{txt('lk-m','Entrando…');const box=leerCaja(id);let se,d;
       try{if(!box)throw 0;const salt=ub64(box.salt);se={id,user:u,salt,iter:box.iter,key:await derive(p,salt,box.iter)};d=await abrir(id,se.key,box)}
-      catch{return txt('lk-m',cuentas().length?'Usuario o contraseña incorrectos.':'No hay cuentas en este dispositivo. Actívala con tu código o restaura una copia.')}
+      catch{if(box)apuntaFuera(id,'f');return txt('lk-m',cuentas().length?'Usuario o contraseña incorrectos.':'No hay cuentas en este dispositivo. Actívala con tu código o restaura una copia.')}
       if(!await autorizada(id,d)){if($('lk-lc').hidden){$('lk-lc').hidden=false;$('lk-cod').focus();return txt('lk-m','Esta cuenta aún no está autorizada. Escribe tu código; tus datos se conservan.')}
         const pase=await canjear($('lk-cod').value,id);if(typeof pase==='string')return txt('lk-m',pase);d=limpio(d);d.cfg={...d.cfg,...pase};await guardar(se,d)}
-      entrarCon(se,d)}
+      entrarCon(se,d);alEntrar('Entró')}
   }catch(x){console.error(x);txt('lk-m','No se pudo guardar en este dispositivo. Si usas navegación privada, sal de ella.')}
   finally{$('lk-go').disabled=false}};
 $('lk-demo').onclick=()=>startDemo();
 /* bloquear = recargar: borra de la memoria la clave y los datos */
-function lockNow(){if(sess)chain.finally(()=>location.reload())}
+let saliendo=false;function lockNow(solo){if(!sess||saliendo)return;saliendo=true;if(demo){demo=false;({S,ready}=real)}evento(solo===true?'Se cerró por inactividad':'Cerró sesión');chain.finally(()=>location.reload())}
 function gate(){locked=!demo&&!sess;document.body.classList.toggle('lk',locked||(!!sess&&document.hidden));return locked}
-document.addEventListener('visibilitychange',()=>{if(document.hidden)away=Date.now();else if(sess&&Date.now()-away>300000)return lockNow();gate()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)away=Date.now();else if(sess&&Date.now()-away>300000)return lockNow(true);gate()});
 for(const e of['pointerdown','keydown'])addEventListener(e,()=>{seenAt=Date.now()},true);
-setInterval(()=>{if(sess&&Date.now()-seenAt>600000)lockNow()},15000);
+setInterval(()=>{if(sess&&Date.now()-seenAt>600000)lockNow(true)},15000);
 addEventListener('storage',async e=>{if(!sess||e.key!==PRE+sess.id)return;if(!e.newValue)return location.reload();try{S=limpio(await abrir(sess.id,sess.key,JSON.parse(e.newValue)));render()}catch{location.reload()}});
-$('cta-lock').onclick=lockNow;
+$('cta-lock').onclick=()=>lockNow();
 $('cta-cambiar').onclick=async()=>{const a=$('cta-act').value,n=$('cta-new').value,no=mala(n,sess.user);if(no)return txt('cta-m',no);
   txt('cta-m','Cambiando…');await chain;const box=leerCaja(sess.id);
-  try{await abrir(sess.id,await derive(a,ub64(box.salt),box.iter),box)}catch{return txt('cta-m','La contraseña actual no es correcta.')}
+  try{await abrir(sess.id,await derive(a,ub64(box.salt),box.iter),box)}catch{evento('Intento fallido de cambiar la contraseña');return txt('cta-m','La contraseña actual no es correcta.')}
   const salt=crypto.getRandomValues(new Uint8Array(16)),se={...sess,salt,iter:ITER,key:await derive(n,salt,ITER)};
-  try{await guardar(se,S);sess=se;$('cta-act').value=$('cta-new').value='';txt('cta-m','Contraseña cambiada. Descarga una copia nueva.')}catch{txt('cta-m','No se pudo guardar el cambio.')}};
+  try{await guardar(se,S);sess=se;evento('Cambió la contraseña');$('cta-act').value=$('cta-new').value='';txt('cta-m','Contraseña cambiada. Descarga una copia nueva.')}catch{txt('cta-m','No se pudo guardar el cambio.')}};
 async function entregar(nombre,texto,tipo){const f=new File([texto],nombre,{type:tipo});
   if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=nombre;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
-$('cta-copia').onclick=()=>entregar('mis-finanzas-'+today()+'.json',JSON.stringify({app:'mis-finanzas',id:sess.id,caja:leerCaja(sess.id)}),'application/json');
+$('cta-copia').onclick=async()=>{evento('Descargó una copia cifrada');await chain;return entregar('mis-finanzas-'+today()+'.json',JSON.stringify({app:'mis-finanzas',id:sess.id,caja:leerCaja(sess.id)}),'application/json')};
 $('lk-file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   try{if(f.size>2e7)throw 0;const x=JSON.parse(await f.text()),c=x.caja;if(x.app!=='mis-finanzas'||!/^[A-Za-z0-9]{20,32}$/.test(x.id)||!(c?.iter>=100000&&c.iter<=5e6)||![c.salt,c.iv,c.ct].every(s=>typeof s==='string'&&/^[A-Za-z0-9+/=]+$/.test(s)))throw 0;
-    if(leerCaja(x.id)&&restaurar!==x.id){restaurar=x.id;return txt('lk-m','Esa cuenta ya existe aquí. Elige el archivo otra vez para reemplazar sus datos por los de la copia.')}
-    localStorage.setItem(PRE+x.id,JSON.stringify(c));restaurar=null;modoCuenta('entrar');txt('lk-m','Copia restaurada. Entra con el usuario y la contraseña que tenía.')}
+    const ya=leerCaja(x.id);if(ya){const p=$('lk-pass').value,ok=p&&await derive(p,ub64(ya.salt),ya.iter).then(k=>abrir(x.id,k,ya)).then(()=>true,()=>false);
+      if(!ok){if(p)apuntaFuera(x.id,'f');restaurar=null;return txt('lk-m','Esa cuenta ya existe aquí. Para reemplazarla, escribe su contraseña actual arriba y elige el archivo otra vez.')}
+      if(restaurar!==x.id){restaurar=x.id;return txt('lk-m','Contraseña correcta. Elige el archivo una vez más para reemplazar los datos de esa cuenta por los de la copia.')}}
+    localStorage.setItem(PRE+x.id,JSON.stringify(c));apuntaFuera(x.id,'r');restaurar=null;modoCuenta('entrar');txt('lk-m','Copia restaurada. Entra con el usuario y la contraseña que tenía.')}
   catch{txt('lk-m','Ese archivo no es una copia válida.')}};
-function exportarCsv(){const cell=v=>{v=String(v??'');if(/^[=+\-@\t]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
+function exportarCsv(){evento('Descargó sus movimientos (CSV)');const cell=v=>{v=String(v??'');if(/^[=+\-@\t]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
   const rows=[['Fecha','Tipo','Categoría','Monto en '+mon(),'Nota','Moneda original','Monto original'],...vals('movs').sort((x,y)=>x.date.localeCompare(y.date)).map(x=>[x.date,x.t==='in'?'Ingreso':'Gasto',x.t==='in'?'':cname(x.cat),x.amt,x.note,x.mo||mon(),x.ao??x.amt])];
   return entregar('movimientos.csv','\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv')}
 $('csv').onclick=exportarCsv;
@@ -196,6 +229,13 @@ $('inv-env').onclick=async()=>{const t='Te invito a usar Mis finanzas. Ábrela e
   if(matchMedia('(pointer:coarse)').matches&&navigator.share){try{await navigator.share({text:t});return}catch(e){if(e.name==='AbortError')return}}
   try{await navigator.clipboard.writeText(t);txt('inv-m','Mensaje copiado. Pégalo donde quieras enviarlo.')}catch{$('inv-c').select();txt('inv-m','Copia el código seleccionado.')}};
 function invUI(){const l=S.cfg.inv||[];txt('inv-l',l.length?'Invitaste a: '+l.map(i=>i.u+' ('+(+i.f.slice(8))+' '+mname(i.f.slice(0,7),1)+')').join(', ')+'.':'')}
+let bitN=100;
+function bitUI(){const g=$('bit-g').value,b=$('bit-q').value.trim().toLowerCase(),l=(S.log||[]).filter(x=>(!g||x.g===g)&&(!b||(x.a+' '+x.d).toLowerCase().includes(b))).sort((x,y)=>y.t-x.t);
+  html('bit-l',l.slice(0,bitN).map(x=>'<li class="li"><div class="t"><b>'+esc(x.a)+'</b>'+(x.d?'<p class="sm">'+esc(x.d)+'</p>':'')+'<p class="mute sm">'+esc(new Date(x.t).toLocaleString('es',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'}))+'</p></div></li>').join('')||'<li class="mute">'+(g||b?'No hay actividad con estos filtros.':'Aún no hay actividad registrada.')+'</li>');
+  $('bit-mas').hidden=l.length<=bitN}
+$('bit-g').onchange=$('bit-q').oninput=()=>{bitN=100;bitUI()};$('bit-mas').onclick=()=>{bitN+=100;bitUI()};
+$('f-bit').onsubmit=e=>e.preventDefault();
+$('bit-ver').onclick=()=>{$('d-cfg').close();edit=null;bitN=100;$('bit-g').value=$('bit-q').value='';bitUI();$('d-bit').showModal()};
 function ctaUI(){$('invf').hidden=demo||!S.cfg.llave;$('inv-r').hidden=true;$('inv-u').value=$('inv-c').value='';txt('inv-m','');invUI();$('ctaf').hidden=demo;txt('cta-m','')}
 function render(){
   if(gate())return;
@@ -324,7 +364,7 @@ onsub('pago',()=>{const d=S.debts[edit.id],v=num('pago-amt'),c=$('pago-cur').val
 onsub('cfg',()=>{vista($('cfg-vista').value);draw();const n=$('cfg-cur').value,o={cur:n},t={};
   for(const i of document.querySelectorAll('#tasas input[data-x]')){const v=parseFloat(i.value);if(v>0)t[i.dataset.x]=v}
   const xc=$('tc-mas').value,xv=num('tc-val');if(xc&&xc!==mon()&&xv>0)t[xc]=xv;
-  if(n===mon())o.tc=t;else{o.tc={};if(t[n]){for(const c in t)if(c!==n)o.tc[c]=t[c]/t[n];o.tc[mon()]=1/t[n];convertir(n,t[n],o)}}cfg(o)});
+  if(n===mon())o.tc=t;else{o.tc={};if(t[n]){for(const c in t)if(c!==n)o.tc[c]=t[c]/t[n];o.tc[mon()]=1/t[n];enSilencio(()=>convertir(n,t[n],o))}}cfg(o)});
 /* cambia la moneda principal: pasa a la nueva todo lo anotado. v = cuánto vale 1 de la nueva en la anterior */
 function convertir(n,v,o){const a=mon(),x=k=>r2(k/v);
   for(const d of vals('debts'))if(!d.cur){const{id,...y}=d;put('debts',id,{...y,cur:a})}
@@ -406,7 +446,7 @@ $('bank-from').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('bank-days
 /* ---- ejemplo, solo en memoria ---- */
 let real=null;
 function startDemo(){
-  real={S,ready};demo=true;ready=true;S={movs:{},debts:{},fijos:{},cfg:{cur:S.cfg.cur||'USD'}};
+  real={S,ready};demo=true;ready=true;S={movs:{},debts:{},fijos:{},log:[],cfg:{cur:S.cfg.cur||'USD'}};
   S.debts={d1:{type:'card',name:'Tarjeta azul',bal:3200,rate:34,min:110,day:12,limit:5000},d2:{type:'card',name:'Tarjeta tienda',bal:850,rate:28,min:40,day:20,limit:1500},d3:{type:'loan',name:'Préstamo auto',bal:7400,rate:11,min:260,day:5}};
   S.fijos={f1:{t:'in',name:'Sueldo',amt:2900,day:1},f2:{t:'out',name:'Renta',amt:850,cat:'viv',day:3},f3:{t:'out',name:'Internet y celular',amt:95,cat:'serv',day:8},f4:{t:'out',name:'Streaming y gimnasio',amt:78,cat:'subs',day:10}};
   const L=[['super',95,4],['super',110,11],['super',88,18],['super',102,25],['trans',60,6],['trans',72,16],['trans',55,26],['rest',64,7],['rest',85,14],['rest',72,21],['rest',90,27],['ropa',140,15],['ocio',55,20],['salud',45,9],['serv',88,12],['otros',60,23]];
@@ -426,7 +466,7 @@ addEventListener('hashchange',()=>{route();scrollTo(0,0)});
 async function start(){route();modoCuenta('entrar');render();
   if(!globalThis.crypto?.subtle)return txt('lk-m','Abre la app con https para poder cifrar tus datos.');
   const r=await Correo.regreso().catch(e=>{console.error(e);return null});
-  if(r){route();try{const x=r.sesion,box=leerCaja(x.id);entrarCon({id:x.id,user:x.user,key:x.key,salt:x.salt,iter:x.iter},await (async()=>{const d=await abrir(x.id,x.key,box);if(!await autorizada(x.id,d))throw Error('sin autorización');return d})());await traer(r)}catch(e){console.error(e);txt('lk-m','Entra de nuevo para continuar.')}}
+  if(r){route();try{const x=r.sesion,box=leerCaja(x.id);entrarCon({id:x.id,user:x.user,key:x.key,salt:x.salt,iter:x.iter},await (async()=>{const d=await abrir(x.id,x.key,box);if(!await autorizada(x.id,d))throw Error('sin autorización');return d})());alEntrar('Volvió de pedir permiso de correo');await traer(r)}catch(e){console.error(e);txt('lk-m','Entra de nuevo para continuar.')}}
   navigator.serviceWorker?.register('sw.js').catch(e=>console.warn('sin modo sin conexión',e))}
 start();
 }
