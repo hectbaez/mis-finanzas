@@ -102,7 +102,7 @@ function interpreta(hojas,o){const c=o.cols,movs=[],malas=[],cats=new Map(),hoy=
     const k=llano(cruda),auto=k?categoria(k):o.adivina(desc);if(k&&!cats.has(k))cats.set(k,{n:cruda,v:auto||'otros',c:0});if(k)cats.get(k).c++;
     const cat=k?o.cats?.get(k)||auto||'otros':auto||'otros',tt=llano(val(f,'tipo'));
     for(const[lado,v]of l){const t=lado||(/^(ingreso|entrada|credito|abono|deposito|haber|income|credit|cr\b)/.test(tt)?'in':/^(gasto|egreso|salida|debito|cargo|compra|pago|retiro|expense|debit|db\b)/.test(tt)?'out':cat==='in'?'in':signo?v<0?'out':'in':o.def);
-      const m={t,v:Math.round(Math.abs(v)*100)/100,mo,date:d,note:desc||(k&&(t==='in'||cat==='otros')?cruda.slice(0,80):'')};if(!m.v)continue;if(t==='out')m.cat=cat==='in'?'otros':cat;movs.push(m)}}
+      const m={t,v:Math.round(Math.abs(v)*100)/100,mo,date:d,d:f.h+'fila '+f.n,k:f.h+f.n+lado,note:desc||(k&&(t==='in'||cat==='otros')?cruda.slice(0,80):'')};if(!m.v)continue;if(t==='out')m.cat=cat==='in'?'otros':cat;movs.push(m)}}
   return{movs,malas,cats,preguntaTipo:c.monto!=null&&c.tipo==null&&!signo}}
 
 window.Excel={llano,detecta,cabeza,orden,interpreta,monto,fecha,

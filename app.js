@@ -541,26 +541,33 @@ $('xl-abrir').onclick=abrirCarga;
 /* sin acentos y con «sep=» para que Excel la abra en columnas en cualquier idioma */
 $('xl-pla').onclick=()=>{const m=today().slice(0,7);entregar('plantilla-mis-finanzas.csv',['sep=,','Fecha,Descripcion,Tipo,Categoria,Monto,Moneda',m+'-01,Ejemplo: sueldo (borra esta fila),Ingreso,Sueldo,1000,'+mon(),m+'-01,Ejemplo: compra (borra esta fila),Gasto,Supermercado,50,'+mon()].join('\r\n')+'\r\n','text/csv')};
 $('xl-file').onchange=async e=>{const f=e.target.files[0];xl=null;$('xl-2').hidden=true;if(!f)return;txt('xl-m','Leyendo…');
-  try{const hojas=await Excel.leer(f);xl={hojas,a:f.name.slice(0,80),cats:new Map()};const k=Excel.cabeza(hojas[0]),ig=hojas.filter(h=>Excel.cabeza(h)===k);
+  try{const hojas=await Excel.leer(f);xl={hojas,a:f.name.slice(0,80),cats:new Map(),no:new Set()};$('xl-fil').value='';const k=Excel.cabeza(hojas[0]),ig=hojas.filter(h=>Excel.cabeza(h)===k);
     html('xl-hoja',opc([...(ig.length>1?[['*','Todas las que tienen las mismas columnas ('+ig.length+')']]:[]),...hojas.map((h,i)=>[i,h.nombre])],ig.length>1?'*':0));$('xl-lh').hidden=hojas.length<2;html('xl-mon',monOpts(conTasa()));$('xl-lm').hidden=conTasa().length<2;xl.ig=ig;txt('xl-m','');elegirHoja();$('xl-2').hidden=false}
   catch(x){if(!x.claro)console.error(x);txt('xl-m',x.claro?x.message:'No se pudo leer el archivo. Ábrelo en Excel y guárdalo otra vez como .xlsx.')}};
 function elegirHoja(){const v=$('xl-hoja').value;xl.sel=v==='*'?xl.ig:[xl.hojas[+v]];const h=xl.sel[0],{cab,cols}=Excel.detecta(h.filas),n=Math.max(...h.filas.slice(0,50).map(f=>f.c.length));xl.conCab=Object.keys(cols).length>0;
   const l=Array.from({length:n},(_,i)=>[i,(xl.conCab&&String(h.filas[cab].c[i]??'').trim().slice(0,40))||'Columna '+(i+1)]);
   html('xl-cols',XC.map(([k,t])=>`<label>${t}<select data-x="${k}">${opc([['','No está'],...l],cols[k]??'')}</select></label>`).join(''));$('xl-dc').open=!('fecha'in cols)||!('monto'in cols||'ingreso'in cols||'gasto'in cols);xl.ord=undefined;verCarga()}
-function verCarga(){const cols={};for(const x of $('xl-cols').querySelectorAll('select'))if(x.value!=='')cols[x.dataset.x]=+x.value;xl.res=null;$('xl-ok').disabled=true;
+function verCarga(){const cols={};for(const x of $('xl-cols').querySelectorAll('select'))if(x.value!=='')cols[x.dataset.x]=+x.value;xl.res=null;xl.vista=null;$('xl-ok').disabled=true;
   if(cols.fecha==null||cols.monto==null&&cols.ingreso==null&&cols.gasto==null){$('xl-3').hidden=true;$('xl-dc').open=true;return txt('xl-m','Indica en qué columna está la fecha y en cuál el monto.')}
   txt('xl-m','');$('xl-3').hidden=false;const o=Excel.orden(xl.sel,cols.fecha);$('xl-lo').hidden=o!==null;const ord=o||$('xl-ord').value;
   const res=Excel.interpreta(xl.sel,{cols,conCab:xl.conCab,orden:ord,def:$('xl-def').value,cats:xl.cats,mon:$('xl-mon').value||mon(),tasas:conTasa(),hoy:today(),adivina:d=>Lector.cat(d)});
   $('xl-ld').hidden=!res.preguntaTipo;
-  const ya=new Set(vals('movs').map(m=>[m.t,m.date,(m.ao??m.amt).toFixed(2),m.mo||mon()].join())),nuevos=res.movs.filter(m=>!ya.has([m.t,m.date,m.v.toFixed(2),m.mo].join())),rep=res.movs.length-nuevos.length;xl.res=nuevos;
+  const ya=new Set(vals('movs').map(m=>[m.t,m.date,(m.ao??m.amt).toFixed(2),m.mo||mon()].join())),nuevos=res.movs.filter(m=>!ya.has([m.t,m.date,m.v.toFixed(2),m.mo].join())),rep=res.movs.length-nuevos.length;xl.vista=nuevos;xl.malas=res.malas;xl.rep=rep;
   if(!$('xl-cats').contains(document.activeElement))html('xl-cats',[...res.cats].slice(0,80).map(([k,c])=>`<label>${esc(c.n)} <span class="mute">(${c.c})</span><select data-k="${esc(k)}">${opc([...CATS.map(c=>[c[0],c[1]]),['deuda','Pago de deudas'],['in','Es un ingreso']],xl.cats.get(k)||c.v)}</select></label>`).join(''));$('xl-dk').hidden=!res.cats.size;
-  const eq=m=>dinero(m.v,m.mo).amt,tot=t=>fmt(sum(nuevos.filter(m=>m.t===t),eq)),fs=nuevos.map(m=>m.date).sort(),dia=d=>+d.slice(8)+' '+mname(d.slice(0,7),1)+' '+d.slice(0,4);
-  txt('xl-res',nuevos.length?nuevos.length+(nuevos.length===1?' movimiento':' movimientos')+', del '+dia(fs[0])+' al '+dia(fs.at(-1))+'. Ingresos: '+tot('in')+'. Gastos: '+tot('out')+'.':'No hay movimientos nuevos para cargar.');
-  const av=[];if(rep)av.push(rep+(rep===1?' ya estaba anotado y se omite.':' ya estaban anotados y se omiten.'));if(res.malas.length)av.push((res.malas.length===1?'1 fila no se cargará: ':res.malas.length+' filas no se cargarán: ')+res.malas.slice(0,4).map(m=>m.d+' '+m.por).join('; ')+(res.malas.length>4?'; y '+(res.malas.length-4)+' más.':'.'));
-  if(nuevos.length>5000)av.push('Son demasiados: el máximo es 5,000. Deja en el archivo solo los más recientes.');txt('xl-av',av.join(' '));
-  html('xl-mu',nuevos.slice(0,6).map(m=>li(esc(m.note||(m.t==='in'?'Ingreso':cname(m.cat))),dia(m.date)+', '+(m.t==='in'?'Ingreso':esc(cname(m.cat))),(m.t==='in'?'+':'−')+fmt(m.v,undefined,m.mo),'',m.t==='in'?'in':m.cat==='deuda'?'deuda':m.cat)).join(''));
-  txt('xl-ok','Cargar '+nuevos.length+(nuevos.length===1?' movimiento':' movimientos'));$('xl-ok').disabled=!nuevos.length||nuevos.length>5000}
-$('xl-hoja').onchange=()=>{xl.cats=new Map();elegirHoja()};for(const i of['xl-cols','xl-ord','xl-def','xl-mon'])$(i).onchange=verCarga;
+  xl.n=50;resumeCarga();pintaCarga()}
+const diaC=d=>+d.slice(8)+' '+mname(d.slice(0,7),1)+' '+d.slice(0,4);
+function resumeCarga(){const l=xl.res=xl.vista.filter(m=>!xl.no.has(m.k)),fuera=xl.vista.length-l.length,tot=t=>fmt(sum(l.filter(m=>m.t===t),m=>dinero(m.v,m.mo).amt)),fs=l.map(m=>m.date).sort();
+  txt('xl-res',l.length?l.length+(l.length===1?' movimiento':' movimientos')+', del '+diaC(fs[0])+' al '+diaC(fs.at(-1))+'. Ingresos: '+tot('in')+'. Gastos: '+tot('out')+'.':xl.vista.length?'Descartaste todos los movimientos.':'No hay movimientos nuevos para cargar.');
+  const av=[],n=xl.malas.length;if(fuera)av.push(fuera===1?'Descartaste 1.':'Descartaste '+fuera+'.');if(xl.rep)av.push(xl.rep===1?'1 ya estaba anotado y se omite.':xl.rep+' ya estaban anotados y se omiten.');
+  if(n)av.push((n===1?'1 fila no se cargará':n+' filas no se cargarán')+'; elige «Filas con problemas» para ver por qué.');if(l.length>5000)av.push('Son demasiados: el máximo es 5,000. Deja en el archivo solo los más recientes.');txt('xl-av',av.join(' '));
+  txt('xl-ok','Cargar '+l.length+(l.length===1?' movimiento':' movimientos'));$('xl-ok').disabled=!l.length||l.length>5000}
+function pintaCarga(){const g=$('xl-fil').value,l=g==='mal'?xl.malas:xl.vista.filter(m=>!g||m.t===g);
+  html('xl-mu',l.slice(0,xl.n).map(m=>g==='mal'?'<li class="li"><div class="t"><b>'+esc(m.d[0].toUpperCase()+m.d.slice(1))+'</b><p class="mute sm">'+esc(m.por[0].toUpperCase()+m.por.slice(1))+'</p></div></li>'
+    :'<li class="li"><input type="checkbox" data-k="'+esc(m.k)+'" aria-label="Cargar '+esc(m.note||m.d)+'"'+(xl.no.has(m.k)?'':' checked')+'><div class="t"><b>'+esc(m.note||'Sin descripción')+'</b><p class="mute sm">'+esc(diaC(m.date)+', '+(m.t==='in'?'Ingreso':cname(m.cat))+' ('+m.d+')')+'</p></div><span class="amt">'+(m.t==='in'?'+':'−')+fmt(m.v,m.v%1?2:0,m.mo)+'</span></li>').join('')||'<li class="mute">No hay filas aquí.</li>');
+  txt('xl-cu',l.length>xl.n?'Viendo '+xl.n+' de '+l.length+'.':'');$('xl-mas').hidden=l.length<=xl.n}
+$('xl-fil').onchange=()=>{xl.n=50;pintaCarga()};$('xl-mas').onclick=()=>{xl.n+=100;pintaCarga()};
+$('xl-mu').onchange=e=>{const k=e.target.dataset.k;if(k==null)return;e.target.checked?xl.no.delete(k):xl.no.add(k);resumeCarga()};
+$('xl-hoja').onchange=()=>{xl.cats=new Map();xl.no.clear();elegirHoja()};for(const i of['xl-cols','xl-ord','xl-def','xl-mon'])$(i).onchange=verCarga;
 $('xl-cats').onchange=e=>{xl.cats.set(e.target.dataset.k,e.target.value);verCarga()};
 $('f-xl').onsubmit=async e=>{e.preventDefault();if(!xl?.res?.length||S.cfg.carga||$('xl-ok').disabled)return;$('xl-ok').disabled=true;await chain;
   const antes=S,b='x'+Date.now().toString(36)+'-',movs={...S.movs};xl.res.forEach((m,i)=>{const o={t:m.t,...dinero(m.v,m.mo),date:m.date,note:m.note,src:'xl'};if(m.t==='out')o.cat=m.cat;if(m.cat==='deuda'&&m.t==='out')o.nb=true;movs[b+i]=o});
